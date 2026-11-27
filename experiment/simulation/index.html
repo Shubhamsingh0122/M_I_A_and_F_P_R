@@ -1,10 +1,252 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-	<title></title>
-    <link rel="stylesheet" href="./css/main.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Michelson Interferometer VR Lab — Alignment &amp; Fringe Reconstruction</title>
+  <link rel="stylesheet" href="./css/main.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
-	
+  <div id="webgl-container"></div>
+  <div id="boot-banner" style="display:none;position:fixed;inset:0;z-index:50;background:rgba(6,9,17,0.92);color:#e2e8f0;font-family:system-ui,sans-serif;place-items:center;padding:24px;text-align:center;">
+    <div style="max-width:520px;background:#0f172a;border:1px solid rgba(248,113,113,0.5);border-radius:12px;padding:20px;">
+      <h2 style="color:#f87171;margin-bottom:8px;">3D Engine Did Not Start</h2>
+      <p style="font-size:13.5px;color:#cbd5e1;line-height:1.5;">
+        Three.js / WebXR modules from <code>cdn.jsdelivr.net</code> could not load. Please check your internet connection and open this page via a local HTTP server.
+      </p>
+    </div>
+  </div>
+  <script>
+    window.__labBooted = false;
+    setTimeout(() => {
+      if (!window.__labBooted) {
+        const b = document.getElementById('boot-banner');
+        if (b) b.style.display = 'grid';
+      }
+    }, 4500);
+  </script>
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2">
+          <circle cx="12" cy="12" r="9" opacity="0.35"/>
+          <circle cx="12" cy="12" r="5.5" opacity="0.65"/>
+          <circle cx="12" cy="12" r="2" fill="#38bdf8"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">Michelson Interferometer VR Physics Lab</div>
+        <div class="brand-sub">Mirror Alignment, Haidinger Circular Fringes &amp; Phase Reconstruction (WebXR)</div>
+      </div>
+    </div>
+
+    <div class="top-status">
+      <div class="pill" id="align-pill">
+        <span class="dot" id="align-dot"></span>
+        <span id="align-text">ALIGNED • 100% Vis</span>
+      </div>
+      <div class="pill" id="opd-pill">OPD₀: 25.00 μm</div>
+      <button class="btn" id="btn-toggle-hud" title="Hide or show side panels">Toggle HUD</button>
+      <button class="btn" id="btn-reset-cam" title="Reset desktop camera view">Reset View</button>
+      <div id="vr-btn-mount"></div>
+    </div>
+  </header>
+
+  <!-- Left Control Panel -->
+  <aside class="panel panel-left" id="panel-left">
+    <div class="panel-title">
+      <span>Optical Controls</span>
+      <span style="font-size:10px; color:var(--muted);">3D + Physics</span>
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span class="control-label">Mirror M2 Tilt X (Pitch)</span>
+        <span class="control-val" id="val-tilt-x">0.00 mrad</span>
+      </div>
+      <div class="slider-row">
+        <button class="btn sm" data-nudge="tiltX" data-delta="-0.05">−</button>
+        <input type="range" id="slider-tilt-x" min="-3.00" max="3.00" step="0.01" value="0.00" autocomplete="off" />
+        <button class="btn sm" data-nudge="tiltX" data-delta="0.05">+</button>
+        <button class="btn sm" id="btn-zero-tx" title="Zero Tilt X">0</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span class="control-label">Mirror M2 Tilt Y (Yaw)</span>
+        <span class="control-val" id="val-tilt-y">0.00 mrad</span>
+      </div>
+      <div class="slider-row">
+        <button class="btn sm" data-nudge="tiltY" data-delta="-0.05">−</button>
+        <input type="range" id="slider-tilt-y" min="-3.00" max="3.00" step="0.01" value="0.00" autocomplete="off" />
+        <button class="btn sm" data-nudge="tiltY" data-delta="0.05">+</button>
+        <button class="btn sm" id="btn-zero-ty" title="Zero Tilt Y">0</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span class="control-label">Movable Mirror M1 (Δd)</span>
+        <span class="control-val" id="val-disp">14.00 μm</span>
+      </div>
+      <div class="slider-row">
+        <button class="btn sm" data-nudge="disp" data-delta="-0.05">−0.05</button>
+        <input type="range" id="slider-disp" min="-25.00" max="25.00" step="0.001" value="14.000" />
+        <button class="btn sm" data-nudge="disp" data-delta="0.05">+0.05</button>
+      </div>
+      <div class="preset-row">
+        <button class="chip" id="btn-zpd">ZPD (Δd=0)</button>
+        <button class="chip" id="btn-half-wave">+λ/4 Shift</button>
+        <button class="chip" id="btn-auto-scan">▶ Auto-Scan</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span class="control-label">Laser Wavelength (λ)</span>
+        <span class="control-val" id="val-lambda">632.8 nm</span>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="slider-lambda" min="400" max="700" step="0.5" value="632.8" />
+      </div>
+      <div class="preset-row">
+        <button class="chip" data-lambda="405"><span class="swatch" style="background:#8b5cf6"></span>405</button>
+        <button class="chip" data-lambda="488"><span class="swatch" style="background:#06b6d4"></span>488</button>
+        <button class="chip" data-lambda="532"><span class="swatch" style="background:#22c55e"></span>532</button>
+        <button class="chip" data-lambda="589"><span class="swatch" style="background:#eab308"></span>589</button>
+        <button class="chip" data-lambda="632.8"><span class="swatch" style="background:#ef4444"></span>632.8</button>
+      </div>
+    </div>
+
+    <div class="control-group" style="margin-bottom:0;">
+      <div class="control-header" style="margin-bottom:4px;">
+        <span class="control-label">Lab Alignment Actions</span>
+      </div>
+      <div class="action-grid">
+        <button class="btn" id="btn-align-zero">Perfect Align</button>
+        <button class="btn warn" id="btn-misalign">Misalign Lab</button>
+        <button class="btn" id="btn-toggle-rays">Rays: ON</button>
+        <button class="btn primary" id="btn-log-left">+ Log Data</button>
+      </div>
+      <p class="hint-bar">
+        <b>Alignment rule:</b> <code>ALIGNED</code> when √(TiltX² + TiltY²) ≤ 0.20 mrad • <code>NEAR ALIGN</code> ≤ 0.65 mrad • <code>MISALIGNED</code> &gt; 0.65 mrad. Click <b>0</b> or <b>Perfect Align</b> to center rings.
+      </p>
+    </div>
+  </aside>
+
+  <!-- Right Panel: Fringe Rendering & Phase Reconstruction -->
+  <aside class="panel panel-right" id="panel-right">
+    <div class="panel-title">
+      <span>Interference &amp; Phase Reconstruction</span>
+      <button class="btn sm primary" id="btn-run-psi">Run 4-Step PSI</button>
+    </div>
+
+    <div class="canvas-grid">
+      <div class="view-box">
+        <div class="view-caption">
+          <span>Detector Screen</span>
+          <span id="lbl-vis">V = 1.00</span>
+        </div>
+        <canvas id="canvas-fringe" class="lab-canvas" width="220" height="220"></canvas>
+      </div>
+
+      <div class="view-box">
+        <div class="view-caption">
+          <span id="lbl-recon-mode">Unwrapped OPD</span>
+          <span id="lbl-psi-state">Live</span>
+        </div>
+        <canvas id="canvas-recon" class="lab-canvas" width="220" height="220"></canvas>
+      </div>
+    </div>
+
+    <div class="tab-row">
+      <button class="tab-btn active" data-recon="unwrapped">Unwrapped OPD</button>
+      <button class="tab-btn" data-recon="wrapped">Wrapped (−π..π)</button>
+      <button class="tab-btn" data-recon="reconstructed">Recon Fringe</button>
+    </div>
+
+    <div class="metrics-strip">
+      <div class="metric-cell">
+        <div class="metric-k">Rings (N)</div>
+        <div class="metric-v" id="met-rings">3.84</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-k">Center I₀</div>
+        <div class="metric-v" id="met-icenter">0.98</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-k">Recon RMSE</div>
+        <div class="metric-v" id="met-rmse">0.006</div>
+      </div>
+    </div>
+
+    <div style="font-size:10.5px; color:var(--muted); margin-bottom:4px; display:flex; justify-content:space-between;">
+      <span>Center Cross-Section: Observed I(x) vs Unwrapped φ(x)</span>
+      <span id="lbl-phase-span">Δφ = 24.1 rad</span>
+    </div>
+    <canvas id="canvas-profile" class="profile-canvas" width="320" height="92"></canvas>
+  </aside>
+
+  <!-- Bottom Data Logging Drawer -->
+  <section class="log-drawer" id="log-drawer">
+    <div class="log-header">
+      <div class="log-title">
+        <span>Experiment Data Log</span>
+        <span class="pill" style="padding:2px 8px; font-size:10.5px;" id="log-count-pill">0 rows</span>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <button class="btn sm primary" id="btn-log-row">+ Log Measurement (Space)</button>
+        <button class="btn sm" id="btn-export-csv">Export CSV</button>
+        <button class="btn sm" id="btn-clear-log">Clear</button>
+        <button class="btn sm" id="btn-collapse-log">Collapse</button>
+      </div>
+    </div>
+
+    <div class="log-body">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>λ (nm)</th>
+            <th>Δd (μm)</th>
+            <th>Tilt X (mrad)</th>
+            <th>Tilt Y (mrad)</th>
+            <th>I_center</th>
+            <th>Visibility</th>
+            <th>Rings (N)</th>
+            <th>Max OPD (λ)</th>
+            <th>PSI RMSE</th>
+            <th>Alignment</th>
+          </tr>
+        </thead>
+        <tbody id="log-tbody">
+          <tr>
+            <td colspan="11" style="text-align:center; color:var(--muted); padding:14px;">
+              No measurements logged yet. Adjust Tilt X/Y, Displacement Δd, or Wavelength λ and click <b>+ Log Measurement</b>.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="log-footer">
+      <span id="log-calc">Log ≥ 2 aligned points at different Δd to compute λ_est = 2·Δ(Δd) / ΔN_center.</span>
+      <span>WebXR VR: Point controllers at the 3D console beside the optical table &amp; pull trigger.</span>
+    </div>
+  </section>
+
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>
