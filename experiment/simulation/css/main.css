@@ -15,12 +15,17 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
-html, body {
+html {
   width: 100%;
   min-height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
+  background: #060911;
   scroll-behavior: smooth;
+}
+
+body {
+  width: 100%;
+  min-height: 100vh;
+  overflow-x: hidden;
   background: #060911;
   color: var(--text);
   font-family: var(--font-sans);
@@ -1065,6 +1070,7 @@ body:not(.in-simulation) .sim-only { display: none !important; }
 }
 
 /* White / Light Background Theme */
+html.theme-light,
 body.theme-light {
   --bg-panel: rgba(255, 255, 255, 0.94);
   --bg-card: rgba(241, 245, 249, 0.96);

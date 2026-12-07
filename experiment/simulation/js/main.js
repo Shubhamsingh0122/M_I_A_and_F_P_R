@@ -1817,6 +1817,7 @@ const btnTheme = document.getElementById('btn-theme');
 
 function applyTheme(theme) {
   const isLight = theme === 'light';
+  document.documentElement.classList.toggle('theme-light', isLight);
   document.body.classList.toggle('theme-light', isLight);
   if (btnTheme) {
     btnTheme.textContent = isLight ? '🌙 Dark' : '☀ Light';
