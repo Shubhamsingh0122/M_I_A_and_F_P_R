@@ -240,7 +240,9 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070b14);
 scene.fog = new THREE.FogExp2(0x070b14, 0.085);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.05, 40);
+const initW = Math.max(1, container.clientWidth || window.innerWidth);
+const initH = Math.max(1, container.clientHeight || window.innerHeight);
+const camera = new THREE.PerspectiveCamera(52, initW / initH, 0.05, 40);
 // Camera Rig stays at origin on desktop (so OrbitControls works cleanly) and moves to standing position in VR
 const cameraRig = new THREE.Group();
 scene.add(cameraRig);
@@ -257,7 +259,7 @@ try {
   throw err;
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(initW, initH);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.xr.enabled = true;
@@ -537,7 +539,8 @@ const fringeUniforms = {
   uTanMax: { value: TAN_THETA_MAX },
   uBeamW: { value: W_BEAM },
   uTiltWUm: { value: TILT_W_UM },
-  uSpotShift: { value: SPOT_SHIFT_PER_MRAD }
+  uSpotShift: { value: SPOT_SHIFT_PER_MRAD },
+  uRaysOn: { value: 1.0 }
 };
 
 const fringeShaderMat = new THREE.ShaderMaterial({
@@ -562,12 +565,17 @@ const fringeShaderMat = new THREE.ShaderMaterial({
     uniform float uBeamW;
     uniform float uTiltWUm;
     uniform float uSpotShift;
+    uniform float uRaysOn;
 
     void main() {
       vec2 p = vUv * 2.0 - 1.0;
       float r2 = dot(p, p);
       if (r2 > 0.98) {
         gl_FragColor = vec4(0.03, 0.04, 0.06, 1.0);
+        return;
+      }
+      if (uRaysOn < 0.5) {
+        gl_FragColor = vec4(0.03, 0.04, 0.07, 1.0);
         return;
       }
       float cosTheta = 1.0 / sqrt(1.0 + r2 * uTanMax * uTanMax);
@@ -804,6 +812,19 @@ const pCtx = profCanvas.getContext('2d');
 function render2DFringeCanvas() {
   const w = fringeCanvas.width;
   const h = fringeCanvas.height;
+  if (!state.showRays) {
+    fCtx.fillStyle = '#050811';
+    fCtx.fillRect(0, 0, w, h);
+    fCtx.fillStyle = '#fbbf24';
+    fCtx.font = 'bold 13px system-ui, sans-serif';
+    fCtx.textAlign = 'center';
+    fCtx.fillText('LASER RAYS OFF', w / 2, h / 2 - 8);
+    fCtx.fillStyle = '#94a3b8';
+    fCtx.font = '11px system-ui, sans-serif';
+    fCtx.fillText('Turn Rays: ON to measure', w / 2, h / 2 + 12);
+    fCtx.textAlign = 'left';
+    return;
+  }
   const data = fImg.data;
   const [cr, cg, cb] = wavelengthToRGB(state.lambdaNm);
 
@@ -847,6 +868,18 @@ function render2DFringeCanvas() {
 function render2DReconstructionCanvas() {
   const w = reconCanvas.width;
   const h = reconCanvas.height;
+  if (!state.showRays) {
+    rCtx.fillStyle = '#050811';
+    rCtx.fillRect(0, 0, w, h);
+    rCtx.fillStyle = '#94a3b8';
+    rCtx.font = 'bold 12px system-ui, sans-serif';
+    rCtx.textAlign = 'center';
+    rCtx.fillText('NO SIGNAL', w / 2, h / 2 - 6);
+    rCtx.font = '11px system-ui, sans-serif';
+    rCtx.fillText('Rays OFF', w / 2, h / 2 + 12);
+    rCtx.textAlign = 'left';
+    return;
+  }
   const data = rImg.data;
   const N = GRID_N;
   const { wrapped, unwrapped, reconIntensity } = reconBuffers;
@@ -908,6 +941,15 @@ function render1DProfileCanvas() {
   pCtx.moveTo(w * 0.5, 0); pCtx.lineTo(w * 0.5, h);
   pCtx.stroke();
 
+  if (!state.showRays) {
+    pCtx.fillStyle = '#94a3b8';
+    pCtx.font = '11px monospace';
+    pCtx.textAlign = 'center';
+    pCtx.fillText('Laser Rays OFF — no intensity profile', w / 2, h / 2 - 6);
+    pCtx.textAlign = 'left';
+    return;
+  }
+
   // Plot Intensity I(x) at y = 0
   const [cr, cg, cb] = wavelengthToRGB(state.lambdaNm);
   pCtx.strokeStyle = `rgb(${Math.round(cr * 255)}, ${Math.round(cg * 255)}, ${Math.round(cb * 255)})`;
@@ -965,9 +1007,9 @@ function renderVR3DMonitor() {
   mctx.fillText(state.reconMode.toUpperCase() + ' PHASE', 280, 312);
 
   const m = getLabMetrics();
-  mctx.fillStyle = m.status === 'ALIGNED' ? '#34d399' : (m.status === 'NEAR ALIGN' ? '#fbbf24' : '#f87171');
+  mctx.fillStyle = !state.showRays ? '#fbbf24' : (m.status === 'ALIGNED' ? '#34d399' : (m.status === 'NEAR ALIGN' ? '#fbbf24' : '#f87171'));
   mctx.font = 'bold 22px monospace';
-  mctx.fillText(`STATUS: ${m.status}`, 20, 355);
+  mctx.fillText(!state.showRays ? 'STATUS: RAYS OFF' : `STATUS: ${m.status}`, 20, 355);
 
   mctx.fillStyle = '#e2e8f0';
   mctx.font = '18px monospace';
@@ -990,9 +1032,12 @@ function syncAll(usePSI = false) {
   fringeUniforms.uLambdaUm.value = state.lambdaNm * 0.001;
   fringeUniforms.uTiltX.value = state.tiltX;
   fringeUniforms.uTiltY.value = state.tiltY;
+  fringeUniforms.uRaysOn.value = state.showRays ? 1.0 : 0.0;
 
   // Update laser glow & beam colors
+  laserEmitterGlow.visible = state.showRays;
   laserEmitterGlow.material.color.copy(beamColor);
+  laserGlowLight.intensity = state.showRays ? 0.6 : 0.0;
   laserGlowLight.color.copy(beamColor);
   rayGroup.children.forEach(r => r.material.color.copy(beamColor));
   rayGroup.visible = state.showRays;
@@ -1057,18 +1102,23 @@ function syncAll(usePSI = false) {
   const alignDot = document.getElementById('align-dot');
   const alignText = document.getElementById('align-text');
   const visPct = (m.visibility * 100).toFixed(1);
-  alignText.textContent = `${m.status} • ${visPct}% Vis`;
-  alignDot.style.background = m.status === 'ALIGNED' ? 'var(--good)' : (m.status === 'NEAR ALIGN' ? 'var(--warn)' : 'var(--bad)');
+  if (!state.showRays) {
+    alignText.textContent = 'RAYS OFF • Turn Rays ON';
+    alignDot.style.background = 'var(--warn)';
+  } else {
+    alignText.textContent = `${m.status} • ${visPct}% Vis`;
+    alignDot.style.background = m.status === 'ALIGNED' ? 'var(--good)' : (m.status === 'NEAR ALIGN' ? 'var(--warn)' : 'var(--bad)');
+  }
   document.getElementById('opd-pill').textContent = `OPD₀: ${(2 * state.dispUm).toFixed(2)} μm (${m.centerOrder.toFixed(2)} λ)`;
 
   // Run Phase & Fringe Reconstruction
   runReconstruction(usePSI, usePSI);
 
-  document.getElementById('lbl-vis').textContent = `V = ${m.visibility.toFixed(2)}`;
-  document.getElementById('met-rings').textContent = m.ringCount.toFixed(2);
-  document.getElementById('met-icenter').textContent = m.centerIntensity.toFixed(2);
-  document.getElementById('met-rmse').textContent = reconBuffers.rmse.toFixed(4);
-  document.getElementById('lbl-phase-span').textContent = `Δφ = ${reconBuffers.phaseSpanRad.toFixed(1)} rad`;
+  document.getElementById('lbl-vis').textContent = state.showRays ? `V = ${m.visibility.toFixed(2)}` : 'RAYS OFF';
+  document.getElementById('met-rings').textContent = state.showRays ? m.ringCount.toFixed(2) : '0.00';
+  document.getElementById('met-icenter').textContent = state.showRays ? m.centerIntensity.toFixed(2) : '0.00';
+  document.getElementById('met-rmse').textContent = state.showRays ? reconBuffers.rmse.toFixed(4) : '—';
+  document.getElementById('lbl-phase-span').textContent = state.showRays ? `Δφ = ${reconBuffers.phaseSpanRad.toFixed(1)} rad` : 'Rays OFF';
 
   render2DFringeCanvas();
   render2DReconstructionCanvas();
@@ -1108,7 +1158,35 @@ function misalignLab() {
   syncAll(false);
 }
 
+const rayNoticeEl = document.getElementById('ray-notice');
+let rayNoticeTimer = null;
+
+function showRayRequiredNotice(actionLabel = 'measure or log data') {
+  const txt = document.getElementById('ray-notice-text');
+  if (txt) {
+    txt.textContent = `⚠ Laser Rays are OFF! Please turn Rays: ON first before trying to ${actionLabel}.`;
+  }
+  if (rayNoticeEl) {
+    rayNoticeEl.classList.add('visible');
+    clearTimeout(rayNoticeTimer);
+    rayNoticeTimer = setTimeout(() => rayNoticeEl.classList.remove('visible'), 5000);
+  }
+  const logCalc = document.getElementById('log-calc');
+  if (logCalc) {
+    logCalc.innerHTML = '<span style="color:var(--warn);">⚠ Rays are OFF — turn <b>Rays: ON</b> first to measure data.</span>';
+  }
+}
+
+function hideRayNotice() {
+  if (rayNoticeEl) rayNoticeEl.classList.remove('visible');
+  clearTimeout(rayNoticeTimer);
+}
+
 function triggerPSICapture() {
+  if (!state.showRays) {
+    showRayRequiredNotice('run 4-Step PSI reconstruction');
+    return;
+  }
   if (state.psiRunning) return;
   state.psiRunning = true;
   const psiBtn = document.getElementById('btn-run-psi');
@@ -1142,6 +1220,11 @@ function triggerPSICapture() {
 }
 
 function logCurrentMeasurement() {
+  if (!state.showRays) {
+    showRayRequiredNotice('measure and log data');
+    return;
+  }
+  hideRayNotice();
   const m = getLabMetrics();
   const row = {
     index: state.logs.length + 1,
@@ -1301,8 +1384,27 @@ document.getElementById('btn-misalign').addEventListener('click', misalignLab);
 document.getElementById('btn-toggle-rays').addEventListener('click', e => {
   state.showRays = !state.showRays;
   e.target.textContent = state.showRays ? 'Rays: ON' : 'Rays: OFF';
+  if (state.showRays) {
+    hideRayNotice();
+    renderLogTable();
+  }
   syncAll(false);
 });
+
+const btnNoticeRaysOn = document.getElementById('btn-notice-rays-on');
+if (btnNoticeRaysOn) {
+  btnNoticeRaysOn.addEventListener('click', () => {
+    state.showRays = true;
+    const toggleBtn = document.getElementById('btn-toggle-rays');
+    if (toggleBtn) toggleBtn.textContent = 'Rays: ON';
+    hideRayNotice();
+    renderLogTable();
+    syncAll(false);
+  });
+}
+
+const btnNoticeDismiss = document.getElementById('btn-notice-dismiss');
+if (btnNoticeDismiss) btnNoticeDismiss.addEventListener('click', hideRayNotice);
 
 document.getElementById('btn-run-psi').addEventListener('click', triggerPSICapture);
 document.getElementById('btn-log-left').addEventListener('click', logCurrentMeasurement);
@@ -1316,13 +1418,19 @@ document.getElementById('btn-collapse-log').addEventListener('click', e => {
   e.target.textContent = drawer.classList.contains('collapsed') ? 'Expand' : 'Collapse';
 });
 
-document.getElementById('btn-toggle-hud').addEventListener('click', () => {
-  const left = document.getElementById('panel-left');
-  const right = document.getElementById('panel-right');
-  const hidden = left.style.display === 'none';
-  left.style.display = hidden ? '' : 'none';
-  right.style.display = hidden ? '' : 'none';
-});
+const scrollToControls = () => {
+  const sec = document.getElementById('controls-section');
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+const scrollToTop = () => {
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+document.getElementById('btn-toggle-hud').addEventListener('click', scrollToControls);
+const btnScrollDown = document.getElementById('btn-scroll-down');
+if (btnScrollDown) btnScrollDown.addEventListener('click', scrollToControls);
+const btnScrollUp = document.getElementById('btn-scroll-up');
+if (btnScrollUp) btnScrollUp.addEventListener('click', scrollToTop);
 
 document.getElementById('btn-reset-cam').addEventListener('click', () => {
   camera.position.set(0.55, 1.62, 0.92);
@@ -1331,17 +1439,26 @@ document.getElementById('btn-reset-cam').addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', e => {
-  if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') {
+  const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+  const isFormField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || (e.target && e.target.isContentEditable);
+  if (e.code === 'Space' && document.body.classList.contains('in-simulation') && !isFormField) {
     e.preventDefault();
     logCurrentMeasurement();
   }
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function resizeViewport() {
+  const w = Math.max(1, container.clientWidth || window.innerWidth);
+  const h = Math.max(1, container.clientHeight || window.innerHeight);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  renderer.setSize(w, h);
+}
+
+window.addEventListener('resize', resizeViewport);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(resizeViewport).observe(container);
+}
 
 // =========================================================================
 // 8. ANIMATION LOOP (DESKTOP + WEBXR)
@@ -1389,4 +1506,342 @@ renderer.setAnimationLoop((now) => {
 
   renderer.render(scene, camera);
 });
+// =========================================================================
+// 9. LEFT HAMBURGER MENU, SECTION NAVIGATION, QUIZZES & FEEDBACK
+// =========================================================================
+const SECTION_LABELS = {
+  aim: 'Aim',
+  theory: 'Theory',
+  pretest: 'Pretest',
+  procedure: 'Procedure',
+  simulation: 'Simulation',
+  posttest: 'Posttest',
+  reference: 'Reference',
+  feedback: 'Feedback'
+};
+
+const navDrawer = document.getElementById('nav-drawer');
+const navBackdrop = document.getElementById('nav-backdrop');
+const activeSecPill = document.getElementById('active-sec-pill');
+
+function openNavMenu() {
+  if (navDrawer) navDrawer.classList.add('open');
+  if (navBackdrop) navBackdrop.classList.add('open');
+}
+
+function closeNavMenu() {
+  if (navDrawer) navDrawer.classList.remove('open');
+  if (navBackdrop) navBackdrop.classList.remove('open');
+}
+
+function switchSection(name) {
+  if (!SECTION_LABELS[name]) return;
+  document.querySelectorAll('.lab-section').forEach(sec => {
+    sec.classList.toggle('active', sec.dataset.section === name);
+  });
+  document.querySelectorAll('.nav-item').forEach(item => {
+    item.classList.toggle('active', item.dataset.nav === name);
+  });
+  document.body.classList.toggle('in-simulation', name === 'simulation');
+  if (activeSecPill) activeSecPill.textContent = `Section: ${SECTION_LABELS[name]}`;
+  closeNavMenu();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (name === 'simulation') {
+    requestAnimationFrame(resizeViewport);
+  }
+}
+
+document.body.classList.add('in-simulation');
+
+const btnMenu = document.getElementById('btn-menu');
+const btnMenuClose = document.getElementById('btn-menu-close');
+if (btnMenu) btnMenu.addEventListener('click', openNavMenu);
+if (btnMenuClose) btnMenuClose.addEventListener('click', closeNavMenu);
+if (navBackdrop) navBackdrop.addEventListener('click', closeNavMenu);
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeNavMenu();
+});
+
+document.querySelectorAll('[data-nav]').forEach(btn => {
+  btn.addEventListener('click', () => switchSection(btn.dataset.nav));
+});
+
+document.querySelectorAll('[data-go]').forEach(btn => {
+  btn.addEventListener('click', () => switchSection(btn.dataset.go));
+});
+
+// Interactive Quizzes (Pretest & Posttest)
+const PRETEST_QUESTIONS = [
+  {
+    q: '1. A Michelson Interferometer forms interference fringes based on which optical principle?',
+    opts: [
+      'Division of wavefront (double slit)',
+      'Division of amplitude using a semi-silvered beam splitter',
+      'Polarization rotation in a calcite crystal',
+      'Total internal reflection in an optical fiber'
+    ],
+    ans: 1,
+    exp: 'A 50:50 beam splitter divides the incident wave amplitude into two orthogonal arms before recombining them.'
+  },
+  {
+    q: '2. Why is a Compensator Plate placed in one arm of a Michelson Interferometer?',
+    opts: [
+      'To amplify the laser power',
+      'To rotate the polarization by 90°',
+      'To equalize the glass optical path length in both arms',
+      'To convert circular fringes into straight lines'
+    ],
+    ans: 2,
+    exp: 'The transmitted beam passes through the beam splitter glass substrate differently from the reflected beam; the parallel compensator plate equalizes glass dispersion.'
+  },
+  {
+    q: '3. When the two mirrors are aligned strictly perpendicular (zero tilt) with non-zero path difference d, what fringe shape appears?',
+    opts: [
+      'Concentric circular Haidinger fringes',
+      'Equally spaced vertical stripes only',
+      'Random speckle with zero contrast',
+      'A single point dot with no rings'
+    ],
+    ans: 0,
+    exp: 'With parallel virtual mirror planes, the OPD 2·d·cos(θ) depends only on radial inclination θ, producing circular Haidinger rings.'
+  },
+  {
+    q: '4. If movable mirror M₁ is displaced by Δd = λ / 2, how much does the optical path difference (OPD) change?',
+    opts: [
+      'λ / 4 (half a fringe)',
+      'λ / 2 (half a fringe)',
+      'λ (one full fringe cycle)',
+      '2λ (two full fringe cycles)'
+    ],
+    ans: 2,
+    exp: 'Because light travels to M₁ and back, ΔOPD = 2·Δd = 2·(λ/2) = λ, shifting the interference pattern by 1 full fringe.'
+  },
+  {
+    q: '5. How many phase-shifted interferograms are captured in standard 4-Step Phase-Shifting Interferometry (PSI)?',
+    opts: [
+      '2 frames separated by π',
+      '3 frames separated by π/3',
+      '4 frames separated by π/2 (0, π/2, π, 3π/2)',
+      '8 frames separated by 2π'
+    ],
+    ans: 2,
+    exp: 'Standard 4-bucket PSI captures 4 frames at 0°, 90°, 180°, and 270° phase steps (λ/8 mirror increments).'
+  }
+];
+
+const POSTTEST_QUESTIONS = [
+  {
+    q: '1. In the simulation, tilting Mirror M₂ (Tilt X ≠ 0 or Tilt Y ≠ 0) causes which observed change?',
+    opts: [
+      'Fringe rings stay centered and increase in contrast',
+      'The circular bullseye shifts off-center into curved/tilt fringes and fringe visibility V decreases',
+      'The laser wavelength shifts toward blue',
+      'Zero Path Difference becomes infinite'
+    ],
+    ans: 1,
+    exp: 'Mirror tilt adds a linear wedge phase term and separates the two Gaussian beam spots on the detector, lowering visibility.'
+  },
+  {
+    q: '2. For λ = 632.8 nm, moving M₁ by +λ/4 (≈ 0.158 μm) produces what change at the center of the fringe pattern?',
+    opts: [
+      'No change in central intensity',
+      'A π phase shift (bright center switches to dark, or dark to bright)',
+      '10 new rings appear at the center',
+      'The pattern rotates by 45°'
+    ],
+    ans: 1,
+    exp: 'Δd = λ/4 changes OPD by 2·(λ/4) = λ/2, corresponding to a π radian phase shift (half a fringe).'
+  },
+  {
+    q: '3. Suppose 20 central fringe shifts (ΔN = 20) are counted while translating M₁ by Δ(Δd) = 5.32 μm. What is the estimated wavelength λ?',
+    opts: [
+      '266.0 nm',
+      '405.0 nm',
+      '532.0 nm',
+      '632.8 nm'
+    ],
+    ans: 2,
+    exp: 'Using λ = 2·Δ(Δd) / ΔN = (2 × 5.32 μm) / 20 = 0.532 μm = 532.0 nm.'
+  },
+  {
+    q: '4. What is the physical step size Δd per frame in 4-Step PSI to achieve a π/2 (90°) phase step?',
+    opts: [
+      'λ / 2',
+      'λ / 4',
+      'λ / 8',
+      'λ / 16'
+    ],
+    ans: 2,
+    exp: 'Since Δφ = (2π/λ)·(2·Δd), setting Δφ = π/2 gives Δd = λ / 8 per step.'
+  },
+  {
+    q: '5. Why is 2D phase unwrapping required after computing φ_w = atan2(I₃ − I₁, I₀ − I₂)?',
+    opts: [
+      'Because atan2 wraps phase into [−π, π] with 2π jump discontinuities',
+      'Because the laser changes frequency during the scan',
+      'To remove the compensator plate from the image',
+      'To convert RGB color into grayscale'
+    ],
+    ans: 0,
+    exp: 'The arctangent function only returns principal values in [−π, π]; unwrapping restores the continuous OPD surface.'
+  }
+];
+
+function setupQuiz(prefix, questions) {
+  const containerEl = document.getElementById(`${prefix}-container`);
+  const scoreEl = document.getElementById(`${prefix}-score`);
+  const submitBtn = document.getElementById(`btn-submit-${prefix}`);
+  const resetBtn = document.getElementById(`btn-reset-${prefix}`);
+  if (!containerEl) return;
+
+  function render() {
+    containerEl.innerHTML = questions.map((item, qi) => `
+      <div class="quiz-card" data-q="${qi}">
+        <div class="quiz-q">${item.q}</div>
+        <div class="quiz-opts">
+          ${item.opts.map((opt, oi) => `
+            <label class="quiz-opt">
+              <input type="radio" name="${prefix}-q${qi}" value="${oi}" />
+              <span>${opt}</span>
+            </label>
+          `).join('')}
+        </div>
+        <div class="quiz-exp" id="${prefix}-exp-${qi}"></div>
+      </div>
+    `).join('');
+    if (scoreEl) scoreEl.textContent = 'Score: Not graded';
+  }
+
+  render();
+
+  if (submitBtn) {
+    submitBtn.addEventListener('click', () => {
+      let correct = 0;
+      questions.forEach((item, qi) => {
+        const chosen = containerEl.querySelector(`input[name="${prefix}-q${qi}"]:checked`);
+        const expEl = document.getElementById(`${prefix}-exp-${qi}`);
+        if (!expEl) return;
+        if (chosen && parseInt(chosen.value, 10) === item.ans) {
+          correct++;
+          expEl.className = 'quiz-exp ok';
+          expEl.textContent = `✓ Correct! ${item.exp}`;
+        } else {
+          expEl.className = 'quiz-exp bad';
+          expEl.textContent = `✕ Correct answer: "${item.opts[item.ans]}". ${item.exp}`;
+        }
+      });
+      if (scoreEl) scoreEl.textContent = `Score: ${correct} / ${questions.length}`;
+    });
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', render);
+  }
+}
+
+setupQuiz('pretest', PRETEST_QUESTIONS);
+setupQuiz('posttest', POSTTEST_QUESTIONS);
+
+// Feedback Form Persistence
+const FB_STORAGE_KEY = 'michelson_vr_lab_feedback_v1';
+const fbForm = document.getElementById('feedback-form');
+const fbHistory = document.getElementById('fb-history');
+const fbStatus = document.getElementById('fb-status');
+const btnClearFb = document.getElementById('btn-clear-fb');
+
+function loadFeedbackEntries() {
+  try {
+    return JSON.parse(localStorage.getItem(FB_STORAGE_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function renderFeedbackHistory() {
+  if (!fbHistory) return;
+  const items = loadFeedbackEntries();
+  if (items.length === 0) {
+    fbHistory.innerHTML = '';
+    return;
+  }
+  fbHistory.innerHTML = `<div style="font-size:12px;font-weight:700;color:var(--accent);margin-top:4px;">Submitted Feedback (${items.length})</div>` +
+    items.slice().reverse().map(it => {
+      const safeName = (it.name || 'Anonymous').replace(/</g, '&lt;');
+      const safeNotes = (it.comments || 'No additional comments.').replace(/</g, '&lt;');
+      const feats = (it.features || []).join(', ') || 'General';
+      return `<div class="fb-entry">
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <strong>${safeName}</strong>
+          <span style="color:var(--warn);">Rating: ${it.rating}/5</span>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;">Helpful: ${feats} • ${it.time}</div>
+        <div>${safeNotes}</div>
+      </div>`;
+    }).join('');
+}
+
+if (fbForm) {
+  renderFeedbackHistory();
+  fbForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const name = document.getElementById('fb-name').value.trim();
+    const rating = document.getElementById('fb-rating').value;
+    const comments = document.getElementById('fb-comments').value.trim();
+    const features = Array.from(document.querySelectorAll('input[name="fb-feat"]:checked')).map(cb => cb.value);
+
+    const list = loadFeedbackEntries();
+    list.push({ name, rating, comments, features, time: new Date().toLocaleString() });
+    try {
+      localStorage.setItem(FB_STORAGE_KEY, JSON.stringify(list));
+    } catch {}
+    fbForm.reset();
+    if (fbStatus) fbStatus.textContent = '✓ Feedback saved locally!';
+    renderFeedbackHistory();
+  });
+}
+
+if (btnClearFb) {
+  btnClearFb.addEventListener('click', () => {
+    try { localStorage.removeItem(FB_STORAGE_KEY); } catch {}
+    if (fbStatus) fbStatus.textContent = 'Saved feedback cleared.';
+    renderFeedbackHistory();
+  });
+}
+
+// =========================================================================
+// 10. WHITE / BLACK BACKGROUND THEME TOGGLE
+// =========================================================================
+const THEME_STORAGE_KEY = 'michelson_vr_lab_theme_v1';
+const btnTheme = document.getElementById('btn-theme');
+
+function applyTheme(theme) {
+  const isLight = theme === 'light';
+  document.body.classList.toggle('theme-light', isLight);
+  if (btnTheme) {
+    btnTheme.textContent = isLight ? '🌙 Dark' : '☀ Light';
+    btnTheme.title = isLight ? 'Switch to Black (Dark) Theme' : 'Switch to White (Light) Theme';
+  }
+  const bgHex = isLight ? 0xf1f5f9 : 0x070b14;
+  const floorHex = isLight ? 0xe2e8f0 : 0x0b1120;
+  scene.background = new THREE.Color(bgHex);
+  if (scene.fog) scene.fog.color = new THREE.Color(bgHex);
+  if (floor && floor.material) floor.material.color = new THREE.Color(floorHex);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, isLight ? 'light' : 'dark');
+  } catch {}
+}
+
+let savedTheme = 'dark';
+try {
+  savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || 'dark';
+} catch {}
+applyTheme(savedTheme);
+
+if (btnTheme) {
+  btnTheme.addEventListener('click', () => {
+    const next = document.body.classList.contains('theme-light') ? 'dark' : 'light';
+    applyTheme(next);
+  });
+}
 })();
