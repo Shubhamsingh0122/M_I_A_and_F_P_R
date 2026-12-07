@@ -5,15 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Michelson Interferometer VR Lab — Alignment &amp; Fringe Reconstruction</title>
   <link rel="stylesheet" href="./css/main.css" />
-
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
-      }
-    }
-  </script>
 </head>
 <body>
   <div id="webgl-container"></div>
@@ -21,7 +12,7 @@
     <div style="max-width:520px;background:#0f172a;border:1px solid rgba(248,113,113,0.5);border-radius:12px;padding:20px;">
       <h2 style="color:#f87171;margin-bottom:8px;">3D Engine Did Not Start</h2>
       <p style="font-size:13.5px;color:#cbd5e1;line-height:1.5;">
-        Three.js / WebXR modules from <code>cdn.jsdelivr.net</code> could not load. Please check your internet connection and open this page via a local HTTP server.
+        Three.js from <code>cdn.jsdelivr.net</code> could not load. Please check your internet connection and refresh the page.
       </p>
     </div>
   </div>
@@ -247,6 +238,11 @@
     </div>
   </section>
 
-  <script type="module" src="./js/main.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/webxr/VRButton.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/webxr/XRControllerModelFactory.js"></script>
+  <script src="./js/main.js"></script>
 </body>
 </html>

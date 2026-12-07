@@ -1,7 +1,19 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+(() => {
+  'use strict';
+  if (typeof THREE === 'undefined') {
+    const b = document.getElementById('boot-banner');
+    if (b) b.style.display = 'grid';
+    return;
+  }
+
+  function applySRGB(tex) {
+    if (!tex) return;
+    if ('colorSpace' in tex && THREE.SRGBColorSpace) {
+      tex.colorSpace = THREE.SRGBColorSpace;
+    } else if ('encoding' in tex && THREE.sRGBEncoding) {
+      tex.encoding = THREE.sRGBEncoding;
+    }
+  }
 
 // =========================================================================
 // 1. LAB STATE & PHYSICS ENGINE
@@ -263,10 +275,14 @@ renderer.xr.addEventListener('sessionend', () => {
 
 // Mount VRButton cleanly
 const vrMount = document.getElementById('vr-btn-mount');
-const vrBtn = VRButton.createButton(renderer);
-vrMount.appendChild(vrBtn);
+const VRButtonApi = THREE.VRButton || (typeof VRButton !== 'undefined' ? VRButton : null);
+if (VRButtonApi) {
+  const vrBtn = VRButtonApi.createButton(renderer);
+  vrMount.appendChild(vrBtn);
+}
 
-const controls = new OrbitControls(camera, renderer.domElement);
+const OrbitControlsCtor = THREE.OrbitControls || window.OrbitControls;
+const controls = new OrbitControlsCtor(camera, renderer.domElement);
 controls.target.set(0, 1.05, -0.45);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
@@ -639,7 +655,7 @@ monitorCanvas.width = 640;
 monitorCanvas.height = 440;
 const mctx = monitorCanvas.getContext('2d');
 const monitorTex = new THREE.CanvasTexture(monitorCanvas);
-monitorTex.colorSpace = THREE.SRGBColorSpace;
+applySRGB(monitorTex);
 
 const monitorGroup = new THREE.Group();
 monitorGroup.position.set(0.84, 1.38, -0.78);
@@ -704,7 +720,7 @@ function addVRButton(label, x, y, w, h, color, onPress, continuous = false) {
   ctx.fillText(label, 128, 48);
 
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  applySRGB(tex);
   const mesh = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, 0.018),
     new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 })
@@ -730,7 +746,8 @@ addVRButton('Misalign',  0.0,  -0.20, 0.13, 0.055, '#b45309', () => misalignLab(
 addVRButton('Align 0',   0.16, -0.20, 0.13, 0.055, '#334155', () => alignLab(), false);
 
 // WebXR Controllers + Laser Pointers
-const controllerModelFactory = new XRControllerModelFactory();
+const XRControllerModelFactoryCtor = THREE.XRControllerModelFactory || window.XRControllerModelFactory;
+const controllerModelFactory = XRControllerModelFactoryCtor ? new XRControllerModelFactoryCtor() : null;
 const xrControllers = [];
 const activeControllerPress = { 0: null, 1: null };
 const raycaster = new THREE.Raycaster();
@@ -764,7 +781,9 @@ for (let i = 0; i < 2; i++) {
   xrControllers.push(controller);
 
   const grip = renderer.xr.getControllerGrip(i);
-  grip.add(controllerModelFactory.createControllerModel(grip));
+  if (controllerModelFactory) {
+    grip.add(controllerModelFactory.createControllerModel(grip));
+  }
   cameraRig.add(grip);
 }
 
@@ -1370,3 +1389,4 @@ renderer.setAnimationLoop((now) => {
 
   renderer.render(scene, camera);
 });
+})();
