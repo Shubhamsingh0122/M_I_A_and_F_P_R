@@ -1,21 +1,25 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="theme-light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Michelson Interferometer VR Lab — Alignment &amp; Fringe Reconstruction</title>
+  <title>Michelson Interferometer Alignment and Fringe Pattern Reconstruction</title>
   <link rel="stylesheet" href="./css/main.css" />
-</head>
-<body>
-  <div id="boot-banner" style="display:none;position:fixed;inset:0;z-index:50;background:rgba(6,9,17,0.92);color:#e2e8f0;font-family:system-ui,sans-serif;place-items:center;padding:24px;text-align:center;">
-    <div style="max-width:520px;background:#0f172a;border:1px solid rgba(248,113,113,0.5);border-radius:12px;padding:20px;">
-      <h2 style="color:#f87171;margin-bottom:8px;">3D Engine Did Not Start</h2>
-      <p style="font-size:13.5px;color:#cbd5e1;line-height:1.5;">
-        Three.js from <code>cdn.jsdelivr.net</code> could not load. Please check your internet connection and refresh the page.
-      </p>
-    </div>
-  </div>
   <script>
+    try {
+      if (localStorage.getItem('michelson_vr_lab_theme_v1') === 'dark') {
+        document.documentElement.classList.remove('theme-light');
+      }
+    } catch {}
+  </script>
+</head>
+<body class="theme-light">
+  <script>
+    try {
+      if (localStorage.getItem('michelson_vr_lab_theme_v1') === 'dark') {
+        document.body.classList.remove('theme-light');
+      }
+    } catch {}
     window.__labBooted = false;
     setTimeout(() => {
       if (!window.__labBooted) {
@@ -25,69 +29,65 @@
     }, 4500);
   </script>
 
-  <!-- Left Slide-Out Navigation Drawer (3-line Hamburger Menu) -->
+  <!-- Virtual Labs Top Header -->
   <div class="nav-backdrop" id="nav-backdrop"></div>
-  <nav class="nav-drawer" id="nav-drawer" aria-label="Experiment Sections">
-    <div class="nav-drawer-header">
-      <div>
-        <div style="font-size:13px;font-weight:700;color:#f1f5f9;">Experiment Sections</div>
-        <div style="font-size:11px;color:var(--muted);">Michelson Interferometer Lab</div>
-      </div>
-      <button class="btn sm" id="btn-menu-close" aria-label="Close menu">✕</button>
-    </div>
-    <div class="nav-list">
-      <button class="nav-item" data-nav="aim"><span class="nav-num">01</span> Aim</button>
-      <button class="nav-item" data-nav="theory"><span class="nav-num">02</span> Theory</button>
-      <button class="nav-item" data-nav="pretest"><span class="nav-num">03</span> Pretest</button>
-      <button class="nav-item" data-nav="procedure"><span class="nav-num">04</span> Procedure</button>
-      <button class="nav-item active" data-nav="simulation"><span class="nav-num">05</span> Simulation</button>
-      <button class="nav-item" data-nav="posttest"><span class="nav-num">06</span> Posttest</button>
-      <button class="nav-item" data-nav="reference"><span class="nav-num">07</span> Reference</button>
-      <button class="nav-item" data-nav="feedback"><span class="nav-num">08</span> Feedback</button>
-    </div>
-    <div class="nav-drawer-foot">
-      Click any section to view its content. Simulation includes the 3D WebXR bench, controls, phase reconstruction, and data table.
-    </div>
-  </nav>
-
-  <!-- Top Bar -->
-  <header class="topbar">
+  <header class="topbar vlabs-header">
     <div class="brand">
-      <button class="hamburger-btn" id="btn-menu" aria-label="Open sections menu" title="Open Experiment Menu">
+      <button class="hamburger-btn" id="btn-menu" aria-label="Toggle sidebar menu" title="Toggle Sidebar Menu">
         <span></span><span></span><span></span>
       </button>
-      <div class="brand-icon" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2">
-          <circle cx="12" cy="12" r="9" opacity="0.35"/>
-          <circle cx="12" cy="12" r="5.5" opacity="0.65"/>
-          <circle cx="12" cy="12" r="2" fill="#38bdf8"/>
-        </svg>
-      </div>
-      <div>
-        <div class="brand-title">Michelson Interferometer VR Physics Lab</div>
-        <div class="brand-sub">Mirror Alignment, Haidinger Circular Fringes &amp; Phase Reconstruction (WebXR)</div>
+      <div class="vlabs-logo" aria-label="Virtual Labs — An MoE Govt of India Initiative">
+        <img src="./images/vlabs-logo.jpg" alt="Virtual Labs — An MoE Govt of India Initiative" class="vlabs-logo-img" />
       </div>
     </div>
 
     <div class="top-status">
-      <div class="pill" id="active-sec-pill">Section: Simulation</div>
-      <button class="btn" id="btn-theme" title="Switch White / Black Background Theme">☀ Light</button>
-      <div class="pill sim-only" id="align-pill">
-        <span class="dot" id="align-dot"></span>
-        <span id="align-text">ALIGNED • 100% Vis</span>
+      <div class="vlabs-stars" id="header-stars" title="Experiment Rating: 4.0 / 5">
+        <span class="star filled">★</span><span class="star filled">★</span><span class="star filled">★</span><span class="star filled">★</span><span class="star half">☆</span>
       </div>
-      <div class="pill sim-only" id="opd-pill">OPD₀: 25.00 μm</div>
-      <button class="btn sim-only" id="btn-toggle-hud" title="Scroll down to Optical Controls &amp; Data Log">Controls ↓</button>
-      <button class="btn sim-only" id="btn-reset-cam" title="Reset desktop camera view">Reset View</button>
-      <div class="sim-only" id="vr-btn-mount"></div>
+      <button class="btn vlabs-pill-btn" id="btn-rate-me" title="Rate this experiment">Rate Me</button>
+      <button class="btn vlabs-pill-btn" id="btn-report-bug" title="Report a bug in this lab">Report a Bug</button>
+      <button class="btn" id="btn-theme" title="Switch White / Black Background Theme">🌙 Dark</button>
     </div>
   </header>
 
+  <!-- Breadcrumb Bar -->
+  <div class="vlabs-breadcrumb">
+    <a href="#" data-go="aim">Physical Sciences</a>
+    <span class="bc-sep">›</span>
+    <a href="#" data-go="theory">Optics &amp; Interferometry</a>
+    <span class="bc-sep">›</span>
+    <a href="#" data-go="simulation">Experiments</a>
+  </div>
+
+  <!-- Main Virtual Labs 2-Column Shell -->
+  <div class="vlabs-shell" id="vlabs-shell">
+    <aside class="nav-drawer vlabs-sidebar" id="nav-drawer" aria-label="Experiment Sections">
+      <div class="nav-drawer-header mobile-only">
+        <span style="font-size:13px;font-weight:700;">Sections</span>
+        <button class="btn sm" id="btn-menu-close" aria-label="Close menu">✕</button>
+      </div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-nav="aim">Aim</button>
+        <button class="nav-item" data-nav="theory">Theory</button>
+        <button class="nav-item" data-nav="pretest">Pretest</button>
+        <button class="nav-item" data-nav="procedure">Procedure</button>
+        <button class="nav-item" data-nav="simulation">Simulation</button>
+        <button class="nav-item" data-nav="posttest">Posttest</button>
+        <button class="nav-item" data-nav="reference">References</button>
+        <button class="nav-item" data-nav="feedback">Feedback</button>
+      </nav>
+    </aside>
+
+    <div class="vlabs-main">
+      <div class="vlabs-exp-banner">
+        <h2 class="vlabs-exp-title">Michelson Interferometer Alignment and Fringe Pattern Reconstruction</h2>
+      </div>
+
   <!-- ===================== 01. AIM SECTION ===================== -->
-  <section class="lab-section content-page" id="sec-aim" data-section="aim">
+  <section class="lab-section content-page active" id="sec-aim" data-section="aim">
     <div class="page-card">
-      <div class="page-eyebrow">01 • Aim of the Experiment</div>
-      <h1>Michelson Interferometer: Mirror Alignment &amp; Fringe Pattern Reconstruction</h1>
+      <h1>Aim</h1>
       <p class="lead">
         To study the working principle of a Michelson Interferometer, perform two-axis mirror alignment to obtain concentric circular Haidinger fringes, measure laser wavelength via micrometer mirror displacement, and reconstruct optical wavefront phase maps using 4-Step Phase-Shifting Interferometry (PSI).
       </p>
@@ -103,13 +103,13 @@
           </ul>
         </div>
         <div class="info-box">
-          <h3>Apparatus in the 3D VR Lab</h3>
+          <h3>Apparatus</h3>
           <ul>
             <li><strong>Tunable Laser Source:</strong> 405 nm – 700 nm (including 632.8 nm He-Ne red, 532 nm green, 589 nm yellow).</li>
             <li><strong>50:50 Beam Splitter (BS) &amp; Compensator Plate:</strong> Equalizes optical path through glass for both arms.</li>
             <li><strong>Movable Mirror M₁:</strong> Mounted on a micrometer translation stage (±25.000 μm).</li>
             <li><strong>Fixed Mirror M₂:</strong> Mounted on a precision 2-axis kinematic tilt mount (±3.00 mrad).</li>
-            <li><strong>Observation Screen &amp; Phase Analyzer:</strong> Real-time fringe detector, wrapped/unwrapped phase display, and CSV data logger.</li>
+            <li><strong>Observation Screen &amp; Phase Analyzer:</strong> Real-time fringe detector, wrapped/unwrapped phase display, and experiment data logger.</li>
           </ul>
         </div>
       </div>
@@ -123,8 +123,7 @@
   <!-- ===================== 02. THEORY SECTION ===================== -->
   <section class="lab-section content-page" id="sec-theory" data-section="theory">
     <div class="page-card">
-      <div class="page-eyebrow">02 • Theoretical Principles</div>
-      <h1>Interference, Alignment &amp; Phase Reconstruction Theory</h1>
+      <h1>Theory</h1>
 
       <div class="theory-block">
         <h3>1. Division of Amplitude &amp; Optical Path Difference (OPD)</h3>
@@ -194,8 +193,7 @@
   <!-- ===================== 03. PRETEST SECTION ===================== -->
   <section class="lab-section content-page" id="sec-pretest" data-section="pretest">
     <div class="page-card">
-      <div class="page-eyebrow">03 • Pre-Lab Quiz</div>
-      <h1>Pretest: Fundamentals of Michelson Interferometer</h1>
+      <h1>Pretest</h1>
       <p class="lead">Test your conceptual understanding before running the alignment and fringe reconstruction experiment.</p>
       <div id="pretest-container" class="quiz-list"></div>
       <div class="quiz-footer">
@@ -214,39 +212,34 @@
   <!-- ===================== 04. PROCEDURE SECTION ===================== -->
   <section class="lab-section content-page" id="sec-procedure" data-section="procedure">
     <div class="page-card">
-      <div class="page-eyebrow">04 • Step-by-Step Procedure</div>
-      <h1>Experimental Procedure</h1>
+      <h1>Procedure</h1>
 
-      <div class="proc-steps">
-        <div class="proc-step">
-          <div class="step-badge">Step 1</div>
-          <div>
-            <h3>Inspect the 3D Optical Setup</h3>
-            <p>Open the <strong>Simulation</strong> section. Drag on the 3D canvas to inspect the Laser, 45° Beam Splitter, Compensator Plate, Movable Mirror M₁ (on micrometer stage), Fixed Mirror M₂ (on kinematic tilt mount), and the ground-glass Observation Screen.</p>
-          </div>
-        </div>
-        <div class="proc-step">
-          <div class="step-badge">Step 2</div>
-          <div>
-            <h3>Practice Mirror Alignment (Tilt X &amp; Tilt Y)</h3>
-            <p>Scroll down to <strong>Optical Controls</strong> and click <strong>Misalign Lab</strong>. Observe how the reflected laser ray deflects in 3D, fringes shift off-center, and visibility drops. Adjust <strong>Tilt X</strong> and <strong>Tilt Y</strong> (or use the <strong>0</strong> / <strong>Perfect Align</strong> buttons) until <code>√(TiltX² + TiltY²) ≤ 0.20 mrad</code> (status becomes green <code>ALIGNED • 100.0% Vis</code>).</p>
-          </div>
-        </div>
-        <div class="proc-step">
-          <div class="step-badge">Step 3</div>
-          <div>
-            <h3>Verify Fringe Shift &amp; Wavelength Estimation</h3>
-            <p>Select a wavelength (e.g., <code>632.8 nm</code>) and click <strong>+ Log Measurement</strong> (or press <code>Space</code>). Next, shift M₁ using <strong>+λ/4 Shift</strong> (flips center bright/dark) or move <strong>Δd</strong> to another position and log a second aligned row. Check the footer of the Data Log table to see the computed <code>λ_est = 2·Δ(Δd) / ΔN_center</code>.</p>
-          </div>
-        </div>
-        <div class="proc-step">
-          <div class="step-badge">Step 4</div>
-          <div>
-            <h3>Run 4-Step PSI Fringe Pattern Reconstruction</h3>
-            <p>In the <strong>Interference &amp; Phase Reconstruction</strong> board, click <strong>Run 4-Step PSI</strong>. The mirror steps through four λ/8 increments (δ = 0°, 90°, 180°, 270°), computes the wrapped phase and unwrapped OPD map, displays <strong>Recon Fringe</strong>, and reports the <strong>Recon RMSE</strong>. Switch tabs between <em>Unwrapped OPD</em>, <em>Wrapped (−π..π)</em>, and <em>Recon Fringe</em>, then click <strong>Export CSV</strong> to save your logged table.</p>
-          </div>
-        </div>
-      </div>
+      <ol class="proc-steps">
+        <li class="proc-step">
+          <strong>Open Simulation and Check the 3D Optical Setup:</strong> Open the Simulation tab from the left menu. Inspect the 3D optical bench containing the Laser, 45° Beam Splitter, Compensator Plate, Movable Mirror M₁, Fixed Mirror M₂, and Observation Screen. Drag on the 3D canvas to orbit, scroll to zoom in or out, or use Reset View. Make sure Rays: ON is enabled in Optical Controls so laser beams reach the screen.
+        </li>
+        <li class="proc-step">
+          <strong>Align Fixed Mirror M₂ (Tilt X and Tilt Y):</strong> In Optical Controls, click Misalign Lab or vary the Tilt X (Pitch) and Tilt Y (Yaw) sliders to observe beam deflection, shifted fringes, and reduced contrast. Adjust Tilt X and Tilt Y back toward 0.00 mrad using the sliders, −/+ buttons, 0 buttons, or Perfect Align until √(TiltX² + TiltY²) ≤ 0.20 mrad and concentric circular Haidinger fringes appear with ALIGNED (100.0% Vis) status.
+        </li>
+        <li class="proc-step">
+          <strong>Select Laser Wavelength (λ) and Vary Mirror Displacement (Δd):</strong> Choose a wavelength preset (405, 488, 532, 589, or 632.8 nm) or move the Laser Wavelength slider. Vary Movable Mirror M₁ (Δd) between −25.000 μm and +25.000 μm, click ZPD (Δd=0) to observe the zero-path-difference uniform fringe, click +λ/4 Shift to switch the center between bright and dark (I₀), or toggle Auto-Scan.
+        </li>
+        <li class="proc-step">
+          <strong>Observe 2D Fringes, Phase Maps, and 1D Cross-Section Graph:</strong> In the Interference &amp; Phase Reconstruction panel, check the Detector Screen (V), Rings (N), and Center I₀. Switch between Unwrapped OPD, Wrapped (−π..π), and Recon Fringe tabs, and inspect the 1D Cross-Section Graph plotting Intensity I(x) against Unwrapped Phase φ(x) along the horizontal center slice (y = 0).
+        </li>
+        <li class="proc-step">
+          <strong>Check Live Formulas in the Calculation Section:</strong> Review the Calculation Section below the control panels to verify how the live inputs (λ, Δd, Tilt X, Tilt Y) compute mirror tilt magnitude θ<sub>tilt</sub>, central OPD₀ and fringe order m₀, phase φ₀ and intensity I₀, circular ring count N, visibility V, and 4-Step PSI step increment Δd<sub>step</sub> = λ / 8.
+        </li>
+        <li class="proc-step">
+          <strong>Run 4-Step Phase-Shifting Interferometry (PSI):</strong> With the mirrors aligned and Rays: ON, click Run 4-Step PSI. Mirror M₁ automatically steps four times by λ/8 (δ = 0°, 90°, 180°, 270°) to compute the wrapped phase φ<sub>w</sub>, 2D unwrapped OPD map, Recon Fringe, and Recon RMSE.
+        </li>
+        <li class="proc-step">
+          <strong>Log Observations and Determine Wavelength (λ<sub>est</sub>):</strong> In the Experiment Data Log, click + Log Measurement (or press Space) at an aligned position Δd, change Δd (for example using +λ/4 Shift or the slider) at the same wavelength, and log a second aligned point. Compare the logged rows and computed wavelength estimate λ<sub>est</sub> = 2·Δ(Δd) / ΔN<sub>center</sub>.
+        </li>
+        <li class="proc-step">
+          <strong>Print the Final Experiment Report:</strong> Click Print Report in the Experiment Data Log header to generate the formatted lab report containing the 2D interference and phase graphs, 1D Cross-Section Graph, and logged measurement table for printing or saving as PDF.
+        </li>
+      </ol>
 
       <div class="page-actions">
         <button class="btn primary" data-go="simulation">Launch Simulation Lab →</button>
@@ -263,23 +256,38 @@
   </div>
 
   <!-- ===================== 05. SIMULATION SECTION ===================== -->
-  <div class="lab-section active" id="sec-simulation" data-section="simulation">
+  <div class="lab-section" id="sec-simulation" data-section="simulation">
+    <div class="sim-toolbar">
+      <div class="pill" id="align-pill">
+        <span class="dot" id="align-dot"></span>
+        <span id="align-text">ALIGNED • 100% Vis</span>
+      </div>
+      <div class="pill" id="opd-pill">OPD₀: 28.00 μm</div>
+      <button class="btn sm" id="btn-toggle-hud" title="Scroll down to Optical Controls &amp; Data Log">Controls ↓</button>
+      <button class="btn sm" id="btn-reset-cam" title="Reset desktop camera view">Reset View</button>
+      <div id="vr-btn-mount"></div>
+    </div>
+
     <!-- Front Page: Full Unobstructed 3D Optical Lab -->
     <section class="lab-hero" id="lab-hero">
-      <div id="webgl-container"></div>
-      <div class="scroll-cue">
-        <span class="hint-inline">Drag to orbit • Scroll inside canvas to zoom • Scroll page down for Controls, Phase Reconstruction &amp; Data Log</span>
-        <button class="btn sm primary" id="btn-scroll-down">Open Controls &amp; Data Log ↓</button>
+      <div id="webgl-container">
+        <div id="boot-banner" style="display:none;position:absolute;inset:0;z-index:20;background:rgba(6,9,17,0.9);color:#e2e8f0;font-family:system-ui,sans-serif;place-items:center;padding:24px;text-align:center;">
+          <div style="max-width:520px;background:#0f172a;border:1px solid rgba(248,113,113,0.5);border-radius:12px;padding:20px;">
+            <h2 style="color:#f87171;margin-bottom:8px;">3D Engine Did Not Start</h2>
+            <p style="font-size:13.5px;color:#cbd5e1;line-height:1.5;">
+              Three.js from <code>cdn.jsdelivr.net</code> could not load. Please check your internet connection and refresh the page.
+            </p>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Below the Fold: Left & Right Control Boards + Data Log -->
+    <!-- Below the Fold: Controls, Reconstruction, Calculation & Data Log -->
     <main class="workspace-below" id="controls-section">
-      <div class="section-nav-bar">
-        <span class="section-nav-title">Lab Controls, Fringe Analysis &amp; Data Table</span>
-        <button class="btn sm" id="btn-scroll-up">↑ Back to 3D Setup</button>
+      <div class="print-only-header" id="print-report-header">
+        <h2>Michelson Interferometer Alignment and Fringe Pattern Reconstruction — Lab Output Report</h2>
+        <p id="print-meta">Virtual Labs Experiment Summary &amp; Logged Measurements</p>
       </div>
-
       <div class="panels-grid">
         <!-- Left Control Panel -->
   <aside class="panel panel-left" id="panel-left">
@@ -410,13 +418,61 @@
       </div>
     </div>
 
-    <div style="font-size:10.5px; color:var(--muted); margin-bottom:4px; display:flex; justify-content:space-between;">
-      <span>Center Cross-Section: Observed I(x) vs Unwrapped φ(x)</span>
+    <div style="font-size:11px; color:var(--muted); margin-bottom:5px; display:flex; justify-content:space-between; align-items:center;">
+      <span>1D Cross-Section Graph: Intensity I(x) vs Unwrapped Phase φ(x)</span>
       <span id="lbl-phase-span">Δφ = 24.1 rad</span>
     </div>
-    <canvas id="canvas-profile" class="profile-canvas" width="320" height="92"></canvas>
+    <canvas id="canvas-profile" class="profile-canvas" width="640" height="270"></canvas>
   </aside>
     </div>
+
+  <!-- Dedicated Live Calculation Section -->
+  <section class="panel calc-section" id="calc-section">
+    <div class="panel-title">
+      <span>Calculation Section (Live Optical Input → Output)</span>
+      <span class="pill" style="padding:2px 8px;font-size:10.5px;" id="calc-status-pill">Live Formulas</span>
+    </div>
+
+    <div class="calc-inputs-bar">
+      <div class="calc-in-chip"><span>Input λ:</span> <strong id="calc-in-lambda">632.8 nm</strong></div>
+      <div class="calc-in-chip"><span>Input Δd:</span> <strong id="calc-in-disp">14.000 μm</strong></div>
+      <div class="calc-in-chip"><span>Input Tilt X:</span> <strong id="calc-in-tx">0.00 mrad</strong></div>
+      <div class="calc-in-chip"><span>Input Tilt Y:</span> <strong id="calc-in-ty">0.00 mrad</strong></div>
+    </div>
+
+    <div class="calc-grid">
+      <div class="calc-card">
+        <div class="calc-card-title">1. Mirror Tilt Magnitude</div>
+        <div class="calc-formula">θ<sub>tilt</sub> = √(TiltX² + TiltY²)</div>
+        <div class="calc-result" id="calc-out-tilt">√(0.00² + 0.00²) = 0.000 mrad → ALIGNED</div>
+      </div>
+      <div class="calc-card">
+        <div class="calc-card-title">2. Central OPD₀ &amp; Fringe Order</div>
+        <div class="calc-formula">OPD₀ = 2 · Δd, &nbsp; m₀ = OPD₀ / λ</div>
+        <div class="calc-result" id="calc-out-opd">2 × 14.000 = 28.000 μm (m₀ = 44.25 λ)</div>
+      </div>
+      <div class="calc-card">
+        <div class="calc-card-title">3. Central Phase φ₀ &amp; Intensity I₀</div>
+        <div class="calc-formula">φ₀ = (2π/λ)·OPD₀, &nbsp; I₀ = ¼(E₁² + E₂² + 2E₁E₂cosφ₀)</div>
+        <div class="calc-result" id="calc-out-phi">φ₀ = 278.02 rad → I₀ = 0.507</div>
+      </div>
+      <div class="calc-card">
+        <div class="calc-card-title">4. Circular Rings Across Screen (N)</div>
+        <div class="calc-formula">N = 2·|Δd|·(1 − cos θ<sub>max</sub>) / λ &nbsp;(θ<sub>max</sub> = 0.42 rad)</div>
+        <div class="calc-result" id="calc-out-rings">2 × 14.000 × 0.08691 / 0.6328 = 3.85 rings</div>
+      </div>
+      <div class="calc-card">
+        <div class="calc-card-title">5. Spot Separation &amp; Visibility (V)</div>
+        <div class="calc-formula">|Δs| = 0.24·θ<sub>tilt</sub>, &nbsp; V = exp(−|Δs|² / 2w²)</div>
+        <div class="calc-result" id="calc-out-vis">|Δs| = 0.000 → V = 1.000 (100.0%)</div>
+      </div>
+      <div class="calc-card">
+        <div class="calc-card-title">6. 4-Step PSI Mirror Increment</div>
+        <div class="calc-formula">Δd<sub>step</sub> = λ / 8 &nbsp;(for δ = 0°, 90°, 180°, 270°)</div>
+        <div class="calc-result" id="calc-out-psi">0.6328 / 8 = 0.0791 μm per 90° step</div>
+      </div>
+    </div>
+  </section>
 
   <!-- Bottom Data Logging Drawer -->
   <section class="log-drawer" id="log-drawer">
@@ -427,7 +483,7 @@
       </div>
       <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button class="btn sm primary" id="btn-log-row">+ Log Measurement (Space)</button>
-        <button class="btn sm" id="btn-export-csv">Export CSV</button>
+        <button class="btn sm primary" id="btn-print-log">Print Report</button>
         <button class="btn sm" id="btn-clear-log">Clear</button>
         <button class="btn sm" id="btn-collapse-log">Collapse</button>
       </div>
@@ -442,7 +498,7 @@
             <th>Δd (μm)</th>
             <th>Tilt X (mrad)</th>
             <th>Tilt Y (mrad)</th>
-            <th>I_center</th>
+            <th>I<sub>center</sub></th>
             <th>Visibility</th>
             <th>Rings (N)</th>
             <th>Max OPD (λ)</th>
@@ -461,7 +517,7 @@
     </div>
 
     <div class="log-footer">
-      <span id="log-calc">Log ≥ 2 aligned points at different Δd to compute λ_est = 2·Δ(Δd) / ΔN_center.</span>
+      <span id="log-calc">Log ≥ 2 aligned points at different Δd to compute λ<sub>est</sub> = 2·Δ(Δd) / ΔN<sub>center</sub>.</span>
       <span>WebXR VR: Point controllers at the 3D console beside the optical table &amp; pull trigger.</span>
     </div>
   </section>
@@ -471,8 +527,7 @@
   <!-- ===================== 06. POSTTEST SECTION ===================== -->
   <section class="lab-section content-page" id="sec-posttest" data-section="posttest">
     <div class="page-card">
-      <div class="page-eyebrow">06 • Post-Lab Evaluation</div>
-      <h1>Posttest: Alignment, Wavelength &amp; Phase Reconstruction</h1>
+      <h1>Posttest</h1>
       <p class="lead">Verify what you learned after performing the Michelson Interferometer alignment and PSI reconstruction lab.</p>
       <div id="posttest-container" class="quiz-list"></div>
       <div class="quiz-footer">
@@ -491,25 +546,24 @@
   <!-- ===================== 07. REFERENCE SECTION ===================== -->
   <section class="lab-section content-page" id="sec-reference" data-section="reference">
     <div class="page-card">
-      <div class="page-eyebrow">07 • Books, Papers &amp; Web Standards</div>
       <h1>References</h1>
-      <div class="ref-list">
-        <div class="ref-item">
-          <strong>1. Eugene Hecht</strong> — <em>Optics</em> (5th Edition), Pearson Education. Chapter 9: Interference (Michelson Interferometer, Haidinger fringes, and fringe visibility).
-        </div>
-        <div class="ref-item">
-          <strong>2. Max Born &amp; Emil Wolf</strong> — <em>Principles of Optics</em> (7th Edition), Cambridge University Press. Chapter 7: Elements of the Theory of Interference and Interferometers.
-        </div>
-        <div class="ref-item">
-          <strong>3. Daniel Malacara (Ed.)</strong> — <em>Optical Shop Testing</em> (3rd Edition), Wiley. Chapter 14: Phase-Shifting Interferometry (4-bucket arctangent algorithm &amp; 2D phase unwrapping).
-        </div>
-        <div class="ref-item">
-          <strong>4. A. A. Michelson &amp; E. W. Morley (1887)</strong> — <em>"On the Relative Motion of the Earth and the Luminiferous Ether"</em>, American Journal of Science, Vol. 34, pp. 333–345.
-        </div>
-        <div class="ref-item">
-          <strong>5. Virtual Labs &amp; WebXR Standards</strong> — Three.js WebGL Engine, W3C WebXR Device API specification, and Virtual Labs Experiment Template guidelines.
-        </div>
-      </div>
+      <ol class="ref-list">
+        <li class="ref-item">
+          <strong>Eugene Hecht</strong> — <em>Optics</em> (5th Edition), Pearson Education. Chapter 9: Interference (Michelson Interferometer, Haidinger fringes, and fringe visibility).
+        </li>
+        <li class="ref-item">
+          <strong>Max Born &amp; Emil Wolf</strong> — <em>Principles of Optics</em> (7th Edition), Cambridge University Press. Chapter 7: Elements of the Theory of Interference and Interferometers.
+        </li>
+        <li class="ref-item">
+          <strong>Daniel Malacara (Ed.)</strong> — <em>Optical Shop Testing</em> (3rd Edition), Wiley. Chapter 14: Phase-Shifting Interferometry (4-bucket arctangent algorithm &amp; 2D phase unwrapping).
+        </li>
+        <li class="ref-item">
+          <strong>A. A. Michelson &amp; E. W. Morley (1887)</strong> — <em>"On the Relative Motion of the Earth and the Luminiferous Ether"</em>, American Journal of Science, Vol. 34, pp. 333–345.
+        </li>
+        <li class="ref-item">
+          <strong>Virtual Labs &amp; WebXR Standards</strong> — Three.js WebGL Engine, W3C WebXR Device API specification, and Virtual Labs Experiment Template guidelines.
+        </li>
+      </ol>
       <div class="page-actions">
         <button class="btn primary" data-go="feedback">Next: Give Feedback →</button>
       </div>
@@ -519,8 +573,7 @@
   <!-- ===================== 08. FEEDBACK SECTION ===================== -->
   <section class="lab-section content-page" id="sec-feedback" data-section="feedback">
     <div class="page-card">
-      <div class="page-eyebrow">08 • Student &amp; Lab Feedback</div>
-      <h1>Experiment Feedback</h1>
+      <h1>Feedback</h1>
       <p class="lead">Share your experience with the 3D optical bench, mirror alignment workflow, phase reconstruction, and VR support.</p>
 
       <form id="feedback-form" class="fb-form">
@@ -567,6 +620,115 @@
       <div id="fb-history" class="fb-history"></div>
     </div>
   </section>
+    </div> <!-- /.vlabs-main -->
+  </div> <!-- /.vlabs-shell -->
+
+  <!-- Virtual Labs Footer -->
+  <footer class="vlabs-footer">
+    <div class="vlabs-footer-grid">
+      <div class="vf-col">
+        <h4>Community Links</h4>
+        <ul>
+          <li><a href="https://sakshat.ac.in/" target="_blank" rel="noopener noreferrer">Sakshat Portal</a></li>
+          <li><a href="https://www.vlab.co.in/" target="_blank" rel="noopener noreferrer">Outreach Portal</a></li>
+          <li><a href="https://www.vlab.co.in/faq" target="_blank" rel="noopener noreferrer">FAQ: Virtual Labs</a></li>
+        </ul>
+      </div>
+      <div class="vf-col">
+        <h4>Contact Us</h4>
+        <ul>
+          <li>Phone: General Information: 011-26582050</li>
+          <li>Email: support@vlabs.ac.in</li>
+          <li>Lab: Michelson Interferometer Alignment and Fringe Pattern Reconstruction</li>
+        </ul>
+      </div>
+      <div class="vf-col">
+        <h4>Follow Us</h4>
+        <div class="vf-socials">
+          <a href="https://x.com/TheVirtualLabs" target="_blank" rel="noopener noreferrer" class="vf-soc x" aria-label="X (Virtual Labs)" title="X (@TheVirtualLabs)">𝕏</a>
+          <a href="https://www.facebook.com/vlabiitk/" target="_blank" rel="noopener noreferrer" class="vf-soc fb" aria-label="Facebook (Virtual Labs IIT Kanpur)" title="Facebook">f</a>
+          <a href="https://www.linkedin.com/company/virtual-labs-iit-kanpur/?originalSubdomain=in" target="_blank" rel="noopener noreferrer" class="vf-soc in" aria-label="LinkedIn (Virtual Labs IIT Kanpur)" title="LinkedIn">in</a>
+        </div>
+      </div>
+    </div>
+    <div class="vlabs-footer-copy">
+      <span class="vf-license">AGPL 3.0</span> &amp; <span class="vf-license">Creative Commons (CC BY-NC-SA 4.0)</span>
+    </div>
+  </footer>
+
+  <!-- Rate Me Modal -->
+  <div class="vl-modal-backdrop" id="modal-rate" role="dialog" aria-modal="true" aria-labelledby="rate-modal-title">
+    <div class="vl-modal">
+      <div class="vl-modal-head">
+        <h3 id="rate-modal-title">Rate This Experiment</h3>
+        <button class="btn sm" data-close-modal="modal-rate" aria-label="Close">✕</button>
+      </div>
+      <p class="vl-modal-sub">Michelson Interferometer Alignment and Fringe Pattern Reconstruction</p>
+      <div class="rate-stars-picker" id="rate-stars-picker">
+        <button type="button" class="rate-star active" data-rate="1">★</button>
+        <button type="button" class="rate-star active" data-rate="2">★</button>
+        <button type="button" class="rate-star active" data-rate="3">★</button>
+        <button type="button" class="rate-star active" data-rate="4">★</button>
+        <button type="button" class="rate-star" data-rate="5">★</button>
+      </div>
+      <div class="fb-field" style="margin-top:10px;">
+        <label for="rate-note">Quick Note (Optional)</label>
+        <textarea id="rate-note" rows="3" placeholder="Share what you liked or what can be improved..."></textarea>
+      </div>
+      <div class="vl-modal-actions">
+        <span id="rate-status" style="font-size:12px;color:var(--good);"></span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" data-close-modal="modal-rate">Close</button>
+          <button type="button" class="btn primary" id="btn-submit-rate">Submit Rating</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report a Bug Modal -->
+  <div class="vl-modal-backdrop" id="modal-bug" role="dialog" aria-modal="true" aria-labelledby="bug-modal-title">
+    <div class="vl-modal">
+      <div class="vl-modal-head">
+        <h3 id="bug-modal-title">Report a Bug</h3>
+        <button class="btn sm" data-close-modal="modal-bug" aria-label="Close">✕</button>
+      </div>
+      <p class="vl-modal-sub">Found an issue in Michelson Interferometer Alignment and Fringe Pattern Reconstruction? Report it below.</p>
+      <form id="bug-form" class="fb-form" style="gap:10px;">
+        <div class="fb-field">
+          <label for="bug-section">Affected Section</label>
+          <select id="bug-section">
+            <option value="Simulation">Simulation (3D / WebXR / Controls)</option>
+            <option value="Aim / Theory">Aim / Theory</option>
+            <option value="Pretest / Posttest">Pretest / Posttest</option>
+            <option value="Procedure">Procedure</option>
+            <option value="Data Log / PSI">Data Log / PSI Reconstruction</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <div class="fb-field">
+          <label for="bug-desc">Bug Description</label>
+          <textarea id="bug-desc" rows="4" required placeholder="Describe the issue and steps to reproduce..."></textarea>
+        </div>
+        <div class="vl-modal-actions">
+          <span id="bug-status" style="font-size:12px;color:var(--good);"></span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn" data-close-modal="modal-bug">Close</button>
+            <button type="submit" class="btn primary">Submit Bug Report</button>
+          </div>
+        </div>
+      </form>
+      <div class="bug-history-wrap">
+        <div class="bug-history-head">
+          <span id="bug-count-label" style="font-size:12px;font-weight:700;color:var(--accent);">Reported Bugs (0)</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn sm" id="btn-export-bugs">Export JSON</button>
+            <button type="button" class="btn sm" id="btn-clear-bugs">Clear</button>
+          </div>
+        </div>
+        <div id="bug-history" class="bug-history"></div>
+      </div>
+    </div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>

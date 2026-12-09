@@ -119,6 +119,21 @@ function getLabMetrics() {
 // 2. FOUR-STEP PHASE SHIFTING & 2D UNWRAPPING RECONSTRUCTION
 // =========================================================================
 const GRID_N = 65; // Odd size so center pixel is exact (32, 32)
+// Fixed deterministic sensor noise per PSI bucket so live 4-Step PSI RMSE is realistic and never static
+const PSI_NOISE_TABLE = new Float32Array(GRID_N * GRID_N * 4);
+function reseedPSINoise(seedVal = 1337) {
+  let s = (seedVal >>> 0) || 1;
+  for (let k = 0; k < PSI_NOISE_TABLE.length; k++) {
+    s = (1664525 * s + 1013904223) >>> 0;
+    const u1 = s / 4294967296;
+    s = (1664525 * s + 1013904223) >>> 0;
+    const u2 = s / 4294967296;
+    // Triangular zero-mean sensor readout noise ~ [-0.030, +0.030]
+    PSI_NOISE_TABLE[k] = (u1 - u2) * 0.030;
+  }
+}
+reseedPSINoise(1337);
+
 const reconBuffers = {
   wrapped: new Float32Array(GRID_N * GRID_N),
   unwrapped: new Float32Array(GRID_N * GRID_N),
@@ -130,11 +145,27 @@ const reconBuffers = {
   phaseSpanRad: 0
 };
 
-function runReconstruction(useFourStepPSI = false, addNoise = false) {
+function runReconstruction(useFourStepPSI = true, refreshNoise = false) {
   const N = GRID_N;
   const total = N * N;
   const { wrapped, unwrapped, reconIntensity, obsIntensity } = reconBuffers;
   const half = (N - 1) / 2;
+
+  if (!state.showRays) {
+    wrapped.fill(0);
+    unwrapped.fill(0);
+    reconIntensity.fill(0);
+    obsIntensity.fill(0);
+    reconBuffers.minOpdWaves = 0;
+    reconBuffers.maxOpdWaves = 0;
+    reconBuffers.phaseSpanRad = 0;
+    reconBuffers.rmse = 0;
+    return;
+  }
+
+  if (refreshNoise) {
+    reseedPSINoise(Date.now() & 0xffffff);
+  }
 
   // Capture 4 phase-shifted frames (delta = 0, pi/2, pi, 3pi/2) -> physical shifts 0, lambda/8, lambda/4, 3lambda/8
   const dSteps = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
@@ -145,18 +176,19 @@ function runReconstruction(useFourStepPSI = false, addNoise = false) {
       const u = ((i / (N - 1)) * 2.0 - 1.0) * 0.88;
       const idx = j * N + i;
 
-      if (useFourStepPSI) {
-        const noise = () => (addNoise ? (Math.random() - 0.5) * 0.014 : 0);
-        const I0 = computeOpticsAt(u, v, state.dispUm, dSteps[0]).intensity + noise();
-        const I1 = computeOpticsAt(u, v, state.dispUm, dSteps[1]).intensity + noise();
-        const I2 = computeOpticsAt(u, v, state.dispUm, dSteps[2]).intensity + noise();
-        const I3 = computeOpticsAt(u, v, state.dispUm, dSteps[3]).intensity + noise();
-        obsIntensity[idx] = Math.max(0, Math.min(1, I0));
+      const baseNoise = idx * 4;
+      const I0Clean = computeOpticsAt(u, v, state.dispUm, dSteps[0]).intensity;
+      const I0 = Math.max(0, Math.min(1, I0Clean + PSI_NOISE_TABLE[baseNoise]));
+      const I1 = Math.max(0, Math.min(1, computeOpticsAt(u, v, state.dispUm, dSteps[1]).intensity + PSI_NOISE_TABLE[baseNoise + 1]));
+      const I2 = Math.max(0, Math.min(1, computeOpticsAt(u, v, state.dispUm, dSteps[2]).intensity + PSI_NOISE_TABLE[baseNoise + 2]));
+      const I3 = Math.max(0, Math.min(1, computeOpticsAt(u, v, state.dispUm, dSteps[3]).intensity + PSI_NOISE_TABLE[baseNoise + 3]));
+
+      obsIntensity[idx] = I0Clean;
+      if (useFourStepPSI !== false) {
         // Classic 4-bucket PSI arctan formula: atan2(I3 - I1, I0 - I2)
         wrapped[idx] = Math.atan2(I3 - I1, I0 - I2);
       } else {
         const res = computeOpticsAt(u, v, state.dispUm, 0);
-        obsIntensity[idx] = res.intensity;
         wrapped[idx] = Math.atan2(Math.sin(res.phi), Math.cos(res.phi));
       }
     }
@@ -242,11 +274,11 @@ scene.fog = new THREE.FogExp2(0x070b14, 0.085);
 
 const initW = Math.max(1, container.clientWidth || window.innerWidth);
 const initH = Math.max(1, container.clientHeight || window.innerHeight);
-const camera = new THREE.PerspectiveCamera(52, initW / initH, 0.05, 40);
+const camera = new THREE.PerspectiveCamera(50, initW / initH, 0.015, 40);
 // Camera Rig stays at origin on desktop (so OrbitControls works cleanly) and moves to standing position in VR
 const cameraRig = new THREE.Group();
 scene.add(cameraRig);
-camera.position.set(0.55, 1.62, 0.92);
+camera.position.set(0.68, 1.68, 1.15);
 cameraRig.add(camera);
 
 let renderer;
@@ -267,10 +299,12 @@ container.appendChild(renderer.domElement);
 
 renderer.xr.addEventListener('sessionstart', () => {
   cameraRig.position.set(0, 0, 1.05);
+  if (typeof vrOnlyGroup !== 'undefined') vrOnlyGroup.visible = true;
 });
 renderer.xr.addEventListener('sessionend', () => {
   cameraRig.position.set(0, 0, 0);
-  camera.position.set(0.55, 1.62, 0.92);
+  if (typeof vrOnlyGroup !== 'undefined') vrOnlyGroup.visible = false;
+  camera.position.set(0.48, 1.52, 0.78);
   controls.target.set(0, 1.05, -0.45);
   controls.update();
 });
@@ -288,8 +322,8 @@ const controls = new OrbitControlsCtor(camera, renderer.domElement);
 controls.target.set(0, 1.05, -0.45);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
-controls.minDistance = 0.45;
-controls.maxDistance = 4.5;
+controls.minDistance = 0.18;
+controls.maxDistance = 6.5;
 controls.maxPolarAngle = Math.PI * 0.49;
 
 // Lab Lighting
@@ -655,8 +689,12 @@ function positionRay(mesh, pA, pB) {
 }
 
 // -------------------------------------------------------------------------
-// 7) 3D In-World Lab Monitor & Interactive VR Control Console
+// 7) 3D In-World Lab Monitor & Interactive VR Control Console (VR-Only so desktop 3D stays unobstructed)
 // -------------------------------------------------------------------------
+const vrOnlyGroup = new THREE.Group();
+vrOnlyGroup.visible = false;
+scene.add(vrOnlyGroup);
+
 // A large 3D holographic/lab monitor next to the bench for VR viewing
 const monitorCanvas = document.createElement('canvas');
 monitorCanvas.width = 640;
@@ -668,15 +706,15 @@ applySRGB(monitorTex);
 const monitorGroup = new THREE.Group();
 monitorGroup.position.set(0.84, 1.38, -0.78);
 monitorGroup.rotation.y = -0.52;
-scene.add(monitorGroup);
+vrOnlyGroup.add(monitorGroup);
 
 // Floor stand for 3D lab monitor
 const monStandPole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 1.38, 16), anodizedDark);
 monStandPole.position.set(0.84, 0.69, -0.78);
-scene.add(monStandPole);
+vrOnlyGroup.add(monStandPole);
 const monStandBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.02, 24), legMat);
 monStandBase.position.set(0.84, 0.01, -0.78);
-scene.add(monStandBase);
+vrOnlyGroup.add(monStandBase);
 
 const monitorBezel = new THREE.Mesh(
   new THREE.BoxGeometry(0.76, 0.53, 0.025),
@@ -696,14 +734,14 @@ const vrConsoleGroup = new THREE.Group();
 vrConsoleGroup.position.set(-0.88, 1.24, -0.18);
 vrConsoleGroup.rotation.y = 0.56;
 vrConsoleGroup.rotation.x = -0.22;
-scene.add(vrConsoleGroup);
+vrOnlyGroup.add(vrConsoleGroup);
 
 const conStandPole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 1.22, 16), anodizedDark);
 conStandPole.position.set(-0.88, 0.61, -0.18);
-scene.add(conStandPole);
+vrOnlyGroup.add(conStandPole);
 const conStandBase = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.02, 24), legMat);
 conStandBase.position.set(-0.88, 0.01, -0.18);
-scene.add(conStandBase);
+vrOnlyGroup.add(conStandBase);
 
 const consoleBoard = new THREE.Mesh(
   new THREE.BoxGeometry(0.56, 0.48, 0.02),
@@ -933,33 +971,116 @@ function render1DProfileCanvas() {
   pCtx.fillStyle = '#050811';
   pCtx.fillRect(0, 0, w, h);
 
-  // Baseline grid
+  const padL = 48;
+  const padR = 56;
+  const padT = 28;
+  const padB = 38;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  // Plot frame & gridlines
   pCtx.strokeStyle = 'rgba(148,163,184,0.16)';
   pCtx.lineWidth = 1;
-  pCtx.beginPath();
-  pCtx.moveTo(0, h * 0.5); pCtx.lineTo(w, h * 0.5);
-  pCtx.moveTo(w * 0.5, 0); pCtx.lineTo(w * 0.5, h);
-  pCtx.stroke();
+  [0, 0.25, 0.5, 0.75, 1].forEach(frac => {
+    const gy = padT + (1 - frac) * plotH;
+    pCtx.beginPath();
+    pCtx.moveTo(padL, gy);
+    pCtx.lineTo(padL + plotW, gy);
+    pCtx.stroke();
+  });
+  [-1, -0.5, 0, 0.5, 1].forEach(nx => {
+    const gx = padL + ((nx + 1) * 0.5) * plotW;
+    pCtx.beginPath();
+    pCtx.moveTo(gx, padT);
+    pCtx.lineTo(gx, padT + plotH);
+    pCtx.stroke();
+  });
+
+  // Axes border
+  pCtx.strokeStyle = 'rgba(148,163,184,0.45)';
+  pCtx.strokeRect(padL, padT, plotW, plotH);
+
+  // Left Y-axis labels: Intensity I(x)
+  pCtx.fillStyle = '#94a3b8';
+  pCtx.font = '10px monospace';
+  pCtx.textAlign = 'right';
+  pCtx.fillText('1.0', padL - 5, padT + 4);
+  pCtx.fillText('0.5', padL - 5, padT + plotH * 0.5 + 3);
+  pCtx.fillText('0.0', padL - 5, padT + plotH + 3);
+
+  // X-axis ticks & title
+  pCtx.textAlign = 'center';
+  [[-1, '-1.0'], [-0.5, '-0.5'], [0, '0 (Ctr)'], [0.5, '+0.5'], [1, '+1.0']].forEach(([nx, lbl]) => {
+    const gx = padL + ((nx + 1) * 0.5) * plotW;
+    pCtx.fillText(lbl, gx, padT + plotH + 13);
+  });
+  pCtx.fillStyle = '#cbd5e1';
+  pCtx.font = '10.5px system-ui, sans-serif';
+  pCtx.fillText('Normalized Screen Position (x / R) — Horizontal Center Slice (y = 0)', padL + plotW * 0.5, h - 5);
+
+  // Left & Right Axis Titles
+  pCtx.save();
+  pCtx.translate(11, padT + plotH * 0.5);
+  pCtx.rotate(-Math.PI / 2);
+  pCtx.fillStyle = '#e2e8f0';
+  pCtx.font = '10px system-ui, sans-serif';
+  pCtx.textAlign = 'center';
+  pCtx.fillText('Intensity I(x)', 0, 0);
+  pCtx.restore();
+
+  pCtx.save();
+  pCtx.translate(w - 10, padT + plotH * 0.5);
+  pCtx.rotate(-Math.PI / 2);
+  pCtx.fillStyle = '#38bdf8';
+  pCtx.font = '10px system-ui, sans-serif';
+  pCtx.textAlign = 'center';
+  pCtx.fillText('Phase φ(x) rad', 0, 0);
+  pCtx.restore();
 
   if (!state.showRays) {
-    pCtx.fillStyle = '#94a3b8';
-    pCtx.font = '11px monospace';
+    pCtx.fillStyle = '#fbbf24';
+    pCtx.font = 'bold 12px system-ui, sans-serif';
     pCtx.textAlign = 'center';
-    pCtx.fillText('Laser Rays OFF — no intensity profile', w / 2, h / 2 - 6);
+    pCtx.fillText('Laser Rays OFF — Turn Rays: ON to plot I(x) & φ(x)', padL + plotW * 0.5, padT + plotH * 0.5);
     pCtx.textAlign = 'left';
     return;
   }
 
-  // Plot Intensity I(x) at y = 0
   const [cr, cg, cb] = wavelengthToRGB(state.lambdaNm);
-  pCtx.strokeStyle = `rgb(${Math.round(cr * 255)}, ${Math.round(cg * 255)}, ${Math.round(cb * 255)})`;
-  pCtx.lineWidth = 2;
+  const beamRgb = `rgb(${Math.round(cr * 255)}, ${Math.round(cg * 255)}, ${Math.round(cb * 255)})`;
+
+  // Top Legend inside graph header
+  pCtx.textAlign = 'left';
+  pCtx.strokeStyle = beamRgb;
+  pCtx.lineWidth = 2.2;
   pCtx.beginPath();
-  for (let px = 0; px < w; px++) {
-    const u = ((px / (w - 1)) * 2.0 - 1.0) * 0.88;
+  pCtx.moveTo(padL, 12); pCtx.lineTo(padL + 18, 12);
+  pCtx.stroke();
+  pCtx.fillStyle = '#f1f5f9';
+  pCtx.font = '10.5px system-ui, sans-serif';
+  pCtx.fillText('Intensity I(x)', padL + 22, 15);
+
+  pCtx.strokeStyle = '#38bdf8';
+  pCtx.lineWidth = 1.8;
+  pCtx.setLineDash([4, 3]);
+  pCtx.beginPath();
+  pCtx.moveTo(padL + 115, 12); pCtx.lineTo(padL + 133, 12);
+  pCtx.stroke();
+  pCtx.setLineDash([]);
+  pCtx.fillStyle = '#7dd3fc';
+  pCtx.fillText('Unwrapped Phase φ(x)', padL + 137, 15);
+
+  // Plot Intensity I(x) at y = 0
+  pCtx.strokeStyle = beamRgb;
+  pCtx.lineWidth = 2.1;
+  pCtx.beginPath();
+  for (let i = 0; i <= 180; i++) {
+    const frac = i / 180;
+    const u = (frac * 2.0 - 1.0) * 0.88;
     const { intensity } = computeOpticsAt(u, 0);
-    const py = h - 8 - intensity * (h - 16);
-    if (px === 0) pCtx.moveTo(px, py); else pCtx.lineTo(px, py);
+    const px = padL + frac * plotW;
+    const py = padT + (1 - Math.max(0, Math.min(1, intensity))) * plotH;
+    if (i === 0) pCtx.moveTo(px, py); else pCtx.lineTo(px, py);
   }
   pCtx.stroke();
 
@@ -973,18 +1094,41 @@ function render1DProfileCanvas() {
     if (val > maxR) maxR = val;
   }
   const span = Math.max(1e-3, maxR - minR);
+
+  // Right Y-axis phase labels
+  pCtx.fillStyle = '#38bdf8';
+  pCtx.font = '9.5px monospace';
+  pCtx.textAlign = 'left';
+  pCtx.fillText(maxR.toFixed(1), padL + plotW + 4, padT + 4);
+  pCtx.fillText(((minR + maxR) * 0.5).toFixed(1), padL + plotW + 4, padT + plotH * 0.5 + 3);
+  pCtx.fillText(minR.toFixed(1), padL + plotW + 4, padT + plotH + 3);
+
   pCtx.strokeStyle = '#38bdf8';
-  pCtx.lineWidth = 1.6;
+  pCtx.lineWidth = 1.7;
   pCtx.setLineDash([4, 3]);
   pCtx.beginPath();
   for (let i = 0; i < N; i++) {
-    const px = (i / (N - 1)) * w;
+    const px = padL + (i / (N - 1)) * plotW;
     const norm = (reconBuffers.unwrapped[midRow + i] - minR) / span;
-    const py = h - 8 - norm * (h - 16);
+    const py = padT + (1 - norm) * plotH;
     if (i === 0) pCtx.moveTo(px, py); else pCtx.lineTo(px, py);
   }
   pCtx.stroke();
   pCtx.setLineDash([]);
+
+  // Center I0 marker dot
+  const centerRes = computeOpticsAt(0, 0);
+  const cx = padL + plotW * 0.5;
+  const cy = padT + (1 - centerRes.intensity) * plotH;
+  pCtx.fillStyle = '#ffffff';
+  pCtx.beginPath();
+  pCtx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+  pCtx.fill();
+  pCtx.fillStyle = '#fde68a';
+  pCtx.font = '10px monospace';
+  pCtx.textAlign = 'right';
+  pCtx.fillText(`I₀=${centerRes.intensity.toFixed(2)}`, w - padR - 4, 15);
+  pCtx.textAlign = 'left';
 }
 
 function renderVR3DMonitor() {
@@ -1111,8 +1255,8 @@ function syncAll(usePSI = false) {
   }
   document.getElementById('opd-pill').textContent = `OPD₀: ${(2 * state.dispUm).toFixed(2)} μm (${m.centerOrder.toFixed(2)} λ)`;
 
-  // Run Phase & Fringe Reconstruction
-  runReconstruction(usePSI, usePSI);
+  // Run Phase & Fringe Reconstruction (always evaluate 4-Step PSI; refresh noise on explicit PSI capture)
+  runReconstruction(true, usePSI);
 
   document.getElementById('lbl-vis').textContent = state.showRays ? `V = ${m.visibility.toFixed(2)}` : 'RAYS OFF';
   document.getElementById('met-rings').textContent = state.showRays ? m.ringCount.toFixed(2) : '0.00';
@@ -1124,6 +1268,44 @@ function syncAll(usePSI = false) {
   render2DReconstructionCanvas();
   render1DProfileCanvas();
   renderVR3DMonitor();
+  updateCalculationSection(m);
+}
+
+function updateCalculationSection(m) {
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  const lambdaUm = state.lambdaNm * 0.001;
+  setTxt('calc-in-lambda', `${state.lambdaNm.toFixed(1)} nm (${lambdaUm.toFixed(4)} μm)`);
+  setTxt('calc-in-disp', `${state.dispUm.toFixed(3)} μm`);
+  setTxt('calc-in-tx', `${state.tiltX.toFixed(2)} mrad`);
+  setTxt('calc-in-ty', `${state.tiltY.toFixed(2)} mrad`);
+
+  const statusPill = document.getElementById('calc-status-pill');
+  if (!state.showRays) {
+    if (statusPill) statusPill.textContent = 'Rays OFF (Outputs Paused)';
+    setTxt('calc-out-tilt', `√(${state.tiltX.toFixed(2)}² + ${state.tiltY.toFixed(2)}²) = ${m.tiltMag.toFixed(3)} mrad (Rays OFF)`);
+    setTxt('calc-out-opd', 'Rays OFF — turn Rays: ON to compute OPD output');
+    setTxt('calc-out-phi', 'Rays OFF — I₀ = 0.000');
+    setTxt('calc-out-rings', 'Rays OFF — 0.00 rings');
+    setTxt('calc-out-vis', 'Rays OFF — no interference');
+    setTxt('calc-out-psi', `${lambdaUm.toFixed(4)} / 8 = ${(lambdaUm / 8).toFixed(4)} μm per 90° step`);
+    return;
+  }
+
+  if (statusPill) statusPill.textContent = `${m.status} • Live`;
+  const opd0 = 2.0 * state.dispUm;
+  const phi0 = (2.0 * Math.PI / lambdaUm) * opd0;
+  const cosEdgeFactor = 1.0 - 1.0 / Math.sqrt(1.0 + TAN_THETA_MAX * TAN_THETA_MAX);
+  const spotSep = m.tiltMag * SPOT_SHIFT_PER_MRAD;
+
+  setTxt('calc-out-tilt', `√(${state.tiltX.toFixed(2)}² + ${state.tiltY.toFixed(2)}²) = ${m.tiltMag.toFixed(3)} mrad → ${m.status}`);
+  setTxt('calc-out-opd', `2 × ${state.dispUm.toFixed(3)} = ${opd0.toFixed(3)} μm (m₀ = ${m.centerOrder.toFixed(2)} λ)`);
+  setTxt('calc-out-phi', `φ₀ = ${phi0.toFixed(2)} rad → I₀ = ${m.centerIntensity.toFixed(3)}`);
+  setTxt('calc-out-rings', `2 × ${Math.abs(state.dispUm).toFixed(3)} × ${cosEdgeFactor.toFixed(5)} / ${lambdaUm.toFixed(4)} = ${m.ringCount.toFixed(2)} rings`);
+  setTxt('calc-out-vis', `|Δs| = ${spotSep.toFixed(3)} → V = ${m.visibility.toFixed(3)} (${(m.visibility * 100).toFixed(1)}%)`);
+  setTxt('calc-out-psi', `${lambdaUm.toFixed(4)} / 8 = ${(lambdaUm / 8).toFixed(4)} μm per 90° step`);
 }
 
 // =========================================================================
@@ -1251,7 +1433,7 @@ function renderLogTable() {
     tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--muted); padding:14px;">
       No measurements logged yet. Adjust Tilt X/Y, Displacement Δd, or Wavelength λ and click <b>+ Log Measurement</b>.
     </td></tr>`;
-    document.getElementById('log-calc').textContent = 'Log ≥ 2 aligned points at different Δd to compute λ_est = 2·Δ(Δd) / ΔN_center.';
+    document.getElementById('log-calc').innerHTML = 'Log ≥ 2 aligned points at different Δd to compute λ<sub>est</sub> = 2·Δ(Δd) / ΔN<sub>center</sub>.';
     return;
   }
 
@@ -1295,32 +1477,28 @@ function renderLogTable() {
     if (dN > 1e-4) {
       const estNm = ((2 * deltaD) / dN) * 1000;
       document.getElementById('log-calc').innerHTML =
-        `Aligned span: Δ(Δd) = <b>${deltaD.toFixed(3)} μm</b>, ΔN_center = <b>${dN.toFixed(2)} fringes</b> → λ_est = <b>${estNm.toFixed(1)} nm</b>`;
+        `Aligned span: Δ(Δd) = <b>${deltaD.toFixed(3)} μm</b>, ΔN<sub>center</sub> = <b>${dN.toFixed(2)} fringes</b> → λ<sub>est</sub> = <b>${estNm.toFixed(1)} nm</b>`;
     }
   } else {
-    document.getElementById('log-calc').textContent =
-      'Log ≥ 2 aligned points at the same λ and different Δd to compute λ_est = 2·Δ(Δd) / ΔN_center.';
+    document.getElementById('log-calc').innerHTML =
+      'Log ≥ 2 aligned points at the same λ and different Δd to compute λ<sub>est</sub> = 2·Δ(Δd) / ΔN<sub>center</sub>.';
   }
 }
 
-function exportCSV() {
-  if (state.logs.length === 0) return;
-  const headers = ['Trial', 'Lambda_nm', 'Disp_um', 'TiltX_mrad', 'TiltY_mrad', 'Center_Intensity', 'Visibility', 'Rings_N', 'Max_OPD_Waves', 'PSI_RMSE', 'Status'];
-  const lines = [headers.join(',')];
-  state.logs.forEach(r => {
-    lines.push([
-      r.index, r.lambdaNm.toFixed(1), r.dispUm.toFixed(3), r.tiltX.toFixed(2),
-      r.tiltY.toFixed(2), r.iCenter.toFixed(4), r.visibility.toFixed(4),
-      r.rings.toFixed(3), r.maxOpdWaves.toFixed(3), r.rmse.toFixed(5), r.status
-    ].join(','));
-  });
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'michelson_interferometer_log.csv';
-  a.click();
-  URL.revokeObjectURL(url);
+function printExperimentReport() {
+  const metaEl = document.getElementById('print-meta');
+  if (metaEl) {
+    const nowStr = new Date().toLocaleString();
+    const rowText = `${state.logs.length} measurement${state.logs.length === 1 ? '' : 's'} logged`;
+    metaEl.textContent = `Generated: ${nowStr} | λ = ${state.lambdaNm.toFixed(1)} nm | Δd = ${state.dispUm.toFixed(3)} μm | Tilt = (${state.tiltX.toFixed(2)}, ${state.tiltY.toFixed(2)}) mrad | ${rowText}`;
+  }
+  const drawer = document.getElementById('log-drawer');
+  if (drawer && drawer.classList.contains('collapsed')) {
+    drawer.classList.remove('collapsed');
+    const collapseBtn = document.getElementById('btn-collapse-log');
+    if (collapseBtn) collapseBtn.textContent = 'Collapse';
+  }
+  window.print();
 }
 
 // =========================================================================
@@ -1409,7 +1587,8 @@ if (btnNoticeDismiss) btnNoticeDismiss.addEventListener('click', hideRayNotice);
 document.getElementById('btn-run-psi').addEventListener('click', triggerPSICapture);
 document.getElementById('btn-log-left').addEventListener('click', logCurrentMeasurement);
 document.getElementById('btn-log-row').addEventListener('click', logCurrentMeasurement);
-document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+const btnPrintLog = document.getElementById('btn-print-log');
+if (btnPrintLog) btnPrintLog.addEventListener('click', printExperimentReport);
 document.getElementById('btn-clear-log').addEventListener('click', () => { state.logs = []; renderLogTable(); });
 
 document.getElementById('btn-collapse-log').addEventListener('click', e => {
@@ -1422,18 +1601,12 @@ const scrollToControls = () => {
   const sec = document.getElementById('controls-section');
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
-const scrollToTop = () => {
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-};
 
-document.getElementById('btn-toggle-hud').addEventListener('click', scrollToControls);
-const btnScrollDown = document.getElementById('btn-scroll-down');
-if (btnScrollDown) btnScrollDown.addEventListener('click', scrollToControls);
-const btnScrollUp = document.getElementById('btn-scroll-up');
-if (btnScrollUp) btnScrollUp.addEventListener('click', scrollToTop);
+const btnToggleHud = document.getElementById('btn-toggle-hud');
+if (btnToggleHud) btnToggleHud.addEventListener('click', scrollToControls);
 
 document.getElementById('btn-reset-cam').addEventListener('click', () => {
-  camera.position.set(0.55, 1.62, 0.92);
+  camera.position.set(0.68, 1.68, 1.15);
   controls.target.set(0, 1.05, -0.45);
   controls.update();
 });
@@ -1522,7 +1695,6 @@ const SECTION_LABELS = {
 
 const navDrawer = document.getElementById('nav-drawer');
 const navBackdrop = document.getElementById('nav-backdrop');
-const activeSecPill = document.getElementById('active-sec-pill');
 
 function openNavMenu() {
   if (navDrawer) navDrawer.classList.add('open');
@@ -1543,7 +1715,6 @@ function switchSection(name) {
     item.classList.toggle('active', item.dataset.nav === name);
   });
   document.body.classList.toggle('in-simulation', name === 'simulation');
-  if (activeSecPill) activeSecPill.textContent = `Section: ${SECTION_LABELS[name]}`;
   closeNavMenu();
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (name === 'simulation') {
@@ -1551,11 +1722,21 @@ function switchSection(name) {
   }
 }
 
-document.body.classList.add('in-simulation');
+document.body.classList.remove('in-simulation');
 
 const btnMenu = document.getElementById('btn-menu');
 const btnMenuClose = document.getElementById('btn-menu-close');
-if (btnMenu) btnMenu.addEventListener('click', openNavMenu);
+if (btnMenu) {
+  btnMenu.addEventListener('click', () => {
+    if (window.innerWidth <= 900) {
+      if (navDrawer && navDrawer.classList.contains('open')) closeNavMenu();
+      else openNavMenu();
+    } else {
+      document.body.classList.toggle('sidebar-collapsed');
+      setTimeout(resizeViewport, 220);
+    }
+  });
+}
 if (btnMenuClose) btnMenuClose.addEventListener('click', closeNavMenu);
 if (navBackdrop) navBackdrop.addEventListener('click', closeNavMenu);
 
@@ -1568,10 +1749,13 @@ document.querySelectorAll('[data-nav]').forEach(btn => {
 });
 
 document.querySelectorAll('[data-go]').forEach(btn => {
-  btn.addEventListener('click', () => switchSection(btn.dataset.go));
+  btn.addEventListener('click', e => {
+    if (btn.tagName === 'A') e.preventDefault();
+    switchSection(btn.dataset.go);
+  });
 });
 
-// Interactive Quizzes (Pretest & Posttest)
+// Interactive Quizzes (Pretest & Posttest — 10 Questions Each)
 const PRETEST_QUESTIONS = [
   {
     q: '1. A Michelson Interferometer forms interference fringes based on which optical principle?',
@@ -1596,7 +1780,13 @@ const PRETEST_QUESTIONS = [
     exp: 'The transmitted beam passes through the beam splitter glass substrate differently from the reflected beam; the parallel compensator plate equalizes glass dispersion.'
   },
   {
-    q: '3. When the two mirrors are aligned strictly perpendicular (zero tilt) with non-zero path difference d, what fringe shape appears?',
+    q: '3. At what angle is the beam splitter typically oriented relative to the incoming laser beam?',
+    opts: ['15°', '30°', '45°', '90°'],
+    ans: 2,
+    exp: 'A 45° orientation splits the beam into two perpendicular arms (0° and 90°) and directs returning beams onto the detector.'
+  },
+  {
+    q: '4. When the two mirrors are aligned strictly perpendicular (zero tilt) with non-zero path difference d, what fringe shape appears?',
     opts: [
       'Concentric circular Haidinger fringes',
       'Equally spaced vertical stripes only',
@@ -1604,12 +1794,12 @@ const PRETEST_QUESTIONS = [
       'A single point dot with no rings'
     ],
     ans: 0,
-    exp: 'With parallel virtual mirror planes, the OPD 2·d·cos(θ) depends only on radial inclination θ, producing circular Haidinger rings.'
+    exp: 'With parallel virtual mirror planes, the OPD 2d cos θ depends only on radial inclination θ, producing circular Haidinger rings.'
   },
   {
-    q: '4. If movable mirror M₁ is displaced by Δd = λ / 2, how much does the optical path difference (OPD) change?',
+    q: '5. If movable mirror M₁ is displaced by Δd = λ / 2, how much does the optical path difference (OPD) change?',
     opts: [
-      'λ / 4 (half a fringe)',
+      'λ / 4 (quarter fringe)',
       'λ / 2 (half a fringe)',
       'λ (one full fringe cycle)',
       '2λ (two full fringe cycles)'
@@ -1618,7 +1808,51 @@ const PRETEST_QUESTIONS = [
     exp: 'Because light travels to M₁ and back, ΔOPD = 2·Δd = 2·(λ/2) = λ, shifting the interference pattern by 1 full fringe.'
   },
   {
-    q: '5. How many phase-shifted interferograms are captured in standard 4-Step Phase-Shifting Interferometry (PSI)?',
+    q: '6. What is the condition for constructive interference (bright ring) in aligned Haidinger fringes?',
+    opts: [
+      '2d cos θ = mλ',
+      '2d cos θ = (m + 1/2)λ',
+      'd sin θ = mλ',
+      '2d tan θ = (m + 1/4)λ'
+    ],
+    ans: 0,
+    exp: 'Bright fringes appear whenever the round-trip optical path difference 2d cos θ equals an integer multiple of wavelength mλ.'
+  },
+  {
+    q: '7. What kind of fringes are formed when the two mirrors are slightly tilted to form a thin air wedge near zero path difference?',
+    opts: [
+      'Concentric circular Haidinger fringes',
+      'Localized straight/curved Fizeau fringes',
+      'Diffraction Airy rings',
+      'Chromatic dispersion rainbows'
+    ],
+    ans: 1,
+    exp: 'A small angular tilt creates a linear thickness wedge, producing localized Fizeau fringes.'
+  },
+  {
+    q: '8. What happens to the interference pattern at Zero Path Difference (Δd = 0) when the mirrors are perfectly aligned?',
+    opts: [
+      'Hundreds of tightly packed rings appear',
+      'OPD is zero everywhere, producing a uniform broad central fringe',
+      'The laser beam disappears',
+      'Fringes turn into vertical stripes'
+    ],
+    ans: 1,
+    exp: 'At Δd = 0 with zero tilt, 2d cos θ = 0 across the field, yielding a single uniform broad fringe.'
+  },
+  {
+    q: '9. Fringe visibility V is defined in terms of maximum (I<sub>max</sub>) and minimum (I<sub>min</sub>) intensities as:',
+    opts: [
+      'V = (I<sub>max</sub> + I<sub>min</sub>) / (I<sub>max</sub> − I<sub>min</sub>)',
+      'V = (I<sub>max</sub> − I<sub>min</sub>) / (I<sub>max</sub> + I<sub>min</sub>)',
+      'V = I<sub>max</sub> · I<sub>min</sub>',
+      'V = I<sub>min</sub> / I<sub>max</sub>'
+    ],
+    ans: 1,
+    exp: 'Michelson visibility V = (I<sub>max</sub> − I<sub>min</sub>) / (I<sub>max</sub> + I<sub>min</sub>) ranges from 0 (no contrast) to 1 (maximum contrast).'
+  },
+  {
+    q: '10. How many phase-shifted interferograms are captured in standard 4-Step Phase-Shifting Interferometry (PSI)?',
     opts: [
       '2 frames separated by π',
       '3 frames separated by π/3',
@@ -1655,28 +1889,35 @@ const POSTTEST_QUESTIONS = [
   },
   {
     q: '3. Suppose 20 central fringe shifts (ΔN = 20) are counted while translating M₁ by Δ(Δd) = 5.32 μm. What is the estimated wavelength λ?',
-    opts: [
-      '266.0 nm',
-      '405.0 nm',
-      '532.0 nm',
-      '632.8 nm'
-    ],
+    opts: ['266.0 nm', '405.0 nm', '532.0 nm', '632.8 nm'],
     ans: 2,
     exp: 'Using λ = 2·Δ(Δd) / ΔN = (2 × 5.32 μm) / 20 = 0.532 μm = 532.0 nm.'
   },
   {
-    q: '4. What is the physical step size Δd per frame in 4-Step PSI to achieve a π/2 (90°) phase step?',
-    opts: [
-      'λ / 2',
-      'λ / 4',
-      'λ / 8',
-      'λ / 16'
-    ],
+    q: '4. If M₁ is translated by 3.164 μm using a 632.8 nm He-Ne laser, how many fringes shift past the center?',
+    opts: ['5 fringes', '10 fringes', '15 fringes', '20 fringes'],
+    ans: 1,
+    exp: 'ΔN = 2·Δd / λ = (2 × 3.164 μm) / 0.6328 μm = 10 fringes.'
+  },
+  {
+    q: '5. What is the physical step size Δd per frame in 4-Step PSI to achieve a π/2 (90°) phase step?',
+    opts: ['λ / 2', 'λ / 4', 'λ / 8', 'λ / 16'],
     ans: 2,
     exp: 'Since Δφ = (2π/λ)·(2·Δd), setting Δφ = π/2 gives Δd = λ / 8 per step.'
   },
   {
-    q: '5. Why is 2D phase unwrapping required after computing φ_w = atan2(I₃ − I₁, I₀ − I₂)?',
+    q: '6. In the 4-Step PSI algorithm, wrapped phase φ<sub>w</sub>(x, y) is calculated using:',
+    opts: [
+      'atan2(I₃ − I₁, I₀ − I₂)',
+      'atan2(I₀ + I₂, I₁ + I₃)',
+      '(I₀ − I₁) / (I₂ + I₃)',
+      'cos⁻¹(I₀ − I₃)'
+    ],
+    ans: 0,
+    exp: 'The 4-bucket arctangent formula φ<sub>w</sub> = atan2(I₃ − I₁, I₀ − I₂) cancels background DC bias and modulation amplitude.'
+  },
+  {
+    q: '7. Why is 2D phase unwrapping required after computing φ<sub>w</sub> = atan2(I₃ − I₁, I₀ − I₂)?',
     opts: [
       'Because atan2 wraps phase into [−π, π] with 2π jump discontinuities',
       'Because the laser changes frequency during the scan',
@@ -1685,6 +1926,39 @@ const POSTTEST_QUESTIONS = [
     ],
     ans: 0,
     exp: 'The arctangent function only returns principal values in [−π, π]; unwrapping restores the continuous OPD surface.'
+  },
+  {
+    q: '8. When switching from a 632.8 nm (red) laser to a 405 nm (violet) laser at the same fixed displacement Δd, the number of circular rings on the screen:',
+    opts: [
+      'Decreases because violet has shorter wavelength',
+      'Increases because more wavelengths fit into the same OPD',
+      'Remains identical',
+      'Drops to zero'
+    ],
+    ans: 1,
+    exp: 'Since N ∝ ΔOPD / λ, a shorter wavelength λ (405 nm) produces higher ring density for the same Δd.'
+  },
+  {
+    q: '9. In the simulation, why is data logging blocked when "Rays: OFF" is selected?',
+    opts: [
+      'Because the micrometer stage locks automatically',
+      'Because no laser light reaches the detector, so valid interference data cannot be measured',
+      'Because CSV export only works for green light',
+      'Because WebXR disables the mouse'
+    ],
+    ans: 1,
+    exp: 'Without active laser rays reaching the screen, no physical interference signal exists to measure or reconstruct.'
+  },
+  {
+    q: '10. Under what condition does the simulation report ALIGNED status with centered Haidinger rings?',
+    opts: [
+      'Only when Δd = 0 μm',
+      'When total mirror tilt √(TiltX² + TiltY²) ≤ 0.20 mrad',
+      'When Tilt X = 3.00 mrad and Tilt Y = 0.00 mrad',
+      'Only when wavelength is 632.8 nm'
+    ],
+    ans: 1,
+    exp: 'Alignment depends on mirror parallelism (Tilt X and Tilt Y near zero: √(TiltX² + TiltY²) ≤ 0.20 mrad), regardless of Δd.'
   }
 ];
 
@@ -1694,8 +1968,11 @@ function setupQuiz(prefix, questions) {
   const submitBtn = document.getElementById(`btn-submit-${prefix}`);
   const resetBtn = document.getElementById(`btn-reset-${prefix}`);
   if (!containerEl) return;
+  let isSubmitted = false;
 
   function render() {
+    isSubmitted = false;
+    containerEl.classList.remove('quiz-locked');
     containerEl.innerHTML = questions.map((item, qi) => `
       <div class="quiz-card" data-q="${qi}">
         <div class="quiz-q">${item.q}</div>
@@ -1711,12 +1988,18 @@ function setupQuiz(prefix, questions) {
       </div>
     `).join('');
     if (scoreEl) scoreEl.textContent = 'Score: Not graded';
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prefix === 'pretest' ? 'Check Pretest Answers' : 'Check Posttest Answers';
+    }
   }
 
   render();
 
   if (submitBtn) {
     submitBtn.addEventListener('click', () => {
+      if (isSubmitted) return;
+      isSubmitted = true;
       let correct = 0;
       questions.forEach((item, qi) => {
         const chosen = containerEl.querySelector(`input[name="${prefix}-q${qi}"]:checked`);
@@ -1725,12 +2008,19 @@ function setupQuiz(prefix, questions) {
         if (chosen && parseInt(chosen.value, 10) === item.ans) {
           correct++;
           expEl.className = 'quiz-exp ok';
-          expEl.textContent = `✓ Correct! ${item.exp}`;
+          expEl.innerHTML = `✓ Correct! ${item.exp}`;
         } else {
           expEl.className = 'quiz-exp bad';
-          expEl.textContent = `✕ Correct answer: "${item.opts[item.ans]}". ${item.exp}`;
+          expEl.innerHTML = `✕ Correct answer: "${item.opts[item.ans]}". ${item.exp}`;
         }
       });
+      // Lock all radio options until Reset Quiz is clicked
+      containerEl.querySelectorAll('input[type="radio"]').forEach(inp => {
+        inp.disabled = true;
+      });
+      containerEl.classList.add('quiz-locked');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Submitted (Click Reset to Edit)';
       if (scoreEl) scoreEl.textContent = `Score: ${correct} / ${questions.length}`;
     });
   }
@@ -1833,9 +2123,9 @@ function applyTheme(theme) {
   } catch {}
 }
 
-let savedTheme = 'dark';
+let savedTheme = 'light';
 try {
-  savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || 'dark';
+  savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || 'light';
 } catch {}
 applyTheme(savedTheme);
 
@@ -1843,6 +2133,170 @@ if (btnTheme) {
   btnTheme.addEventListener('click', () => {
     const next = document.body.classList.contains('theme-light') ? 'dark' : 'light';
     applyTheme(next);
+  });
+}
+
+// =========================================================================
+// 11. RATE ME & REPORT A BUG MODALS
+// =========================================================================
+const modalRate = document.getElementById('modal-rate');
+const modalBug = document.getElementById('modal-bug');
+const btnRateMe = document.getElementById('btn-rate-me');
+const btnReportBug = document.getElementById('btn-report-bug');
+const headerStars = document.getElementById('header-stars');
+let selectedRating = 4;
+
+function openModal(el) {
+  if (el) el.classList.add('open');
+}
+
+function closeModal(el) {
+  if (el) el.classList.remove('open');
+}
+
+function updateHeaderStars(rating) {
+  if (!headerStars) return;
+  headerStars.title = `Experiment Rating: ${rating}.0 / 5`;
+  headerStars.innerHTML = [1, 2, 3, 4, 5].map(n =>
+    `<span class="star ${n <= rating ? 'filled' : 'half'}">${n <= rating ? '★' : '☆'}</span>`
+  ).join('');
+}
+
+if (btnRateMe) {
+  btnRateMe.addEventListener('click', () => {
+    const st = document.getElementById('rate-status');
+    if (st) st.textContent = '';
+    openModal(modalRate);
+  });
+}
+
+if (btnReportBug) {
+  btnReportBug.addEventListener('click', () => {
+    const st = document.getElementById('bug-status');
+    if (st) st.textContent = '';
+    openModal(modalBug);
+  });
+}
+
+document.querySelectorAll('[data-close-modal]').forEach(btn => {
+  btn.addEventListener('click', () => closeModal(document.getElementById(btn.dataset.closeModal)));
+});
+
+[modalRate, modalBug].forEach(m => {
+  if (m) {
+    m.addEventListener('click', e => {
+      if (e.target === m) closeModal(m);
+    });
+  }
+});
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeModal(modalRate);
+    closeModal(modalBug);
+  }
+});
+
+document.querySelectorAll('#rate-stars-picker .rate-star').forEach(starBtn => {
+  starBtn.addEventListener('click', () => {
+    selectedRating = parseInt(starBtn.dataset.rate, 10);
+    document.querySelectorAll('#rate-stars-picker .rate-star').forEach(b => {
+      b.classList.toggle('active', parseInt(b.dataset.rate, 10) <= selectedRating);
+    });
+  });
+});
+
+const btnSubmitRate = document.getElementById('btn-submit-rate');
+if (btnSubmitRate) {
+  btnSubmitRate.addEventListener('click', () => {
+    updateHeaderStars(selectedRating);
+    const noteEl = document.getElementById('rate-note');
+    const note = noteEl ? noteEl.value.trim() : '';
+    try {
+      localStorage.setItem('michelson_vr_lab_rating_v1', JSON.stringify({ rating: selectedRating, note, time: new Date().toLocaleString() }));
+    } catch {}
+    if (noteEl) noteEl.value = '';
+    const st = document.getElementById('rate-status');
+    if (st) st.textContent = `✓ Thank you! Rated ${selectedRating}/5.`;
+  });
+}
+
+const BUG_STORAGE_KEY = 'michelson_vr_lab_bugs_v1';
+const bugForm = document.getElementById('bug-form');
+const bugHistoryEl = document.getElementById('bug-history');
+const bugCountLabel = document.getElementById('bug-count-label');
+const btnExportBugs = document.getElementById('btn-export-bugs');
+const btnClearBugs = document.getElementById('btn-clear-bugs');
+
+function loadBugReports() {
+  try {
+    return JSON.parse(localStorage.getItem(BUG_STORAGE_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function renderBugHistory() {
+  if (!bugHistoryEl) return;
+  const list = loadBugReports();
+  if (bugCountLabel) bugCountLabel.textContent = `Reported Bugs (${list.length})`;
+  if (list.length === 0) {
+    bugHistoryEl.innerHTML = '<div style="font-size:12px;color:var(--muted);">No bugs reported yet.</div>';
+    return;
+  }
+  bugHistoryEl.innerHTML = list.slice().reverse().map(b => {
+    const safeSec = (b.section || 'General').replace(/</g, '&lt;');
+    const safeDesc = (b.desc || '').replace(/</g, '&lt;');
+    return `<div class="bug-entry">
+      <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:3px;">
+        <strong style="color:var(--accent);font-family:var(--font-mono);">${b.ticket}</strong>
+        <span style="color:var(--muted);font-size:11px;">${safeSec} • ${b.time}</span>
+      </div>
+      <div>${safeDesc}</div>
+    </div>`;
+  }).join('');
+}
+
+if (bugForm) {
+  renderBugHistory();
+  bugForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const section = document.getElementById('bug-section').value;
+    const desc = document.getElementById('bug-desc').value.trim();
+    if (!desc) return;
+    const ticket = 'BUG-' + Math.floor(1000 + Math.random() * 9000);
+    const prev = loadBugReports();
+    prev.push({ ticket, section, desc, time: new Date().toLocaleString() });
+    try {
+      localStorage.setItem(BUG_STORAGE_KEY, JSON.stringify(prev));
+    } catch {}
+    bugForm.reset();
+    const st = document.getElementById('bug-status');
+    if (st) st.textContent = `✓ Bug report ${ticket} recorded!`;
+    renderBugHistory();
+  });
+}
+
+if (btnExportBugs) {
+  btnExportBugs.addEventListener('click', () => {
+    const list = loadBugReports();
+    if (list.length === 0) return;
+    const blob = new Blob([JSON.stringify(list, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'michelson_reported_bugs.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
+
+if (btnClearBugs) {
+  btnClearBugs.addEventListener('click', () => {
+    try { localStorage.removeItem(BUG_STORAGE_KEY); } catch {}
+    const st = document.getElementById('bug-status');
+    if (st) st.textContent = 'Bug history cleared.';
+    renderBugHistory();
   });
 }
 })();
