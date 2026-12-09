@@ -5,21 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Michelson Interferometer Alignment and Fringe Pattern Reconstruction</title>
   <link rel="stylesheet" href="./css/main.css" />
-  <script>
-    try {
-      if (localStorage.getItem('michelson_vr_lab_theme_v1') === 'dark') {
-        document.documentElement.classList.remove('theme-light');
-      }
-    } catch {}
-  </script>
 </head>
 <body class="theme-light">
   <script>
-    try {
-      if (localStorage.getItem('michelson_vr_lab_theme_v1') === 'dark') {
-        document.body.classList.remove('theme-light');
-      }
-    } catch {}
     window.__labBooted = false;
     setTimeout(() => {
       if (!window.__labBooted) {
@@ -47,7 +35,6 @@
       </div>
       <button class="btn vlabs-pill-btn" id="btn-rate-me" title="Rate this experiment">Rate Me</button>
       <button class="btn vlabs-pill-btn" id="btn-report-bug" title="Report a bug in this lab">Report a Bug</button>
-      <button class="btn" id="btn-theme" title="Switch White / Black Background Theme">🌙 Dark</button>
     </div>
   </header>
 

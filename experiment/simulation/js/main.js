@@ -2100,41 +2100,13 @@ if (btnClearFb) {
 }
 
 // =========================================================================
-// 10. WHITE / BLACK BACKGROUND THEME TOGGLE
+// 10. LIGHT THEME CONFIGURATION
 // =========================================================================
-const THEME_STORAGE_KEY = 'michelson_vr_lab_theme_v1';
-const btnTheme = document.getElementById('btn-theme');
-
-function applyTheme(theme) {
-  const isLight = theme === 'light';
-  document.documentElement.classList.toggle('theme-light', isLight);
-  document.body.classList.toggle('theme-light', isLight);
-  if (btnTheme) {
-    btnTheme.textContent = isLight ? '🌙 Dark' : '☀ Light';
-    btnTheme.title = isLight ? 'Switch to Black (Dark) Theme' : 'Switch to White (Light) Theme';
-  }
-  const bgHex = isLight ? 0xf1f5f9 : 0x070b14;
-  const floorHex = isLight ? 0xe2e8f0 : 0x0b1120;
-  scene.background = new THREE.Color(bgHex);
-  if (scene.fog) scene.fog.color = new THREE.Color(bgHex);
-  if (floor && floor.material) floor.material.color = new THREE.Color(floorHex);
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, isLight ? 'light' : 'dark');
-  } catch {}
-}
-
-let savedTheme = 'light';
-try {
-  savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || 'light';
-} catch {}
-applyTheme(savedTheme);
-
-if (btnTheme) {
-  btnTheme.addEventListener('click', () => {
-    const next = document.body.classList.contains('theme-light') ? 'dark' : 'light';
-    applyTheme(next);
-  });
-}
+document.documentElement.classList.add('theme-light');
+document.body.classList.add('theme-light');
+scene.background = new THREE.Color(0xf1f5f9);
+if (scene.fog) scene.fog.color = new THREE.Color(0xf1f5f9);
+if (floor && floor.material) floor.material.color = new THREE.Color(0xe2e8f0);
 
 // =========================================================================
 // 11. RATE ME & REPORT A BUG MODALS
