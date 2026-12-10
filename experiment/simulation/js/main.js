@@ -1620,7 +1620,10 @@ document.getElementById('slider-disp').addEventListener('input', e => {
   state.dispUm = parseFloat(e.target.value);
   scheduleSync();
 });
-document.getElementById('slider-lambda').addEventListener('input', e => { state.lambdaNm = parseFloat(e.target.value); scheduleSync(); });
+document.getElementById('slider-lambda').addEventListener('input', e => {
+  state.lambdaNm = parseFloat(e.target.value);
+  scheduleSync();
+});
 
 document.querySelectorAll('[data-nudge]').forEach(btn => {
   btn.addEventListener('click', () => adjustParam(btn.dataset.nudge, parseFloat(btn.dataset.delta)));

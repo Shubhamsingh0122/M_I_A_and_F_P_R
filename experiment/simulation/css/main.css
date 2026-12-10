@@ -34,7 +34,7 @@ html {
 body {
   width: 100%;
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   background: #060911;
   color: var(--text);
   font-family: var(--font-sans);
@@ -108,7 +108,12 @@ body {
 }
 
 @media (max-width: 640px) {
-  .vlabs-logo-img { height: 52px; }
+  .topbar.vlabs-header { padding: 6px 10px; gap: 6px; flex-wrap: wrap; }
+  .vlabs-logo-img { height: 36px; }
+  .hamburger-btn { width: 32px; height: 32px; }
+  .top-status { gap: 5px; }
+  .vlabs-stars { font-size: 12px; margin-right: 1px; }
+  .btn.vlabs-pill-btn { padding: 4px 9px; font-size: 11px; }
 }
 
 .vlabs-stars {
@@ -1017,6 +1022,16 @@ body.sidebar-collapsed .vlabs-sidebar {
   font-size: 14px;
   color: #cbd5e1;
   line-height: 1.6;
+}
+
+.ref-item a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.ref-item a:hover {
+  text-decoration: underline;
 }
 
 /* Feedback Form */
