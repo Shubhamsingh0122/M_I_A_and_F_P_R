@@ -167,29 +167,55 @@ function runReconstruction(useFourStepPSI = true, refreshNoise = false) {
     reseedPSINoise(Date.now() & 0xffffff);
   }
 
-  // Capture 4 phase-shifted frames (delta = 0, pi/2, pi, 3pi/2) -> physical shifts 0, lambda/8, lambda/4, 3lambda/8
-  const dSteps = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+  const lambdaUm = state.lambdaNm * 0.001;
+  const twoPiOverLambda = (2.0 * Math.PI) / lambdaUm;
+  const invW2 = 1.0 / (W_BEAM * W_BEAM);
+  const tan2 = TAN_THETA_MAX * TAN_THETA_MAX;
+  const twoDisp = 2.0 * state.dispUm;
+  const tiltXUm = state.tiltX * 1e-3 * TILT_W_UM;
+  const tiltYUm = state.tiltY * 1e-3 * TILT_W_UM;
+  const sx = state.tiltX * SPOT_SHIFT_PER_MRAD;
+  const sy = state.tiltY * SPOT_SHIFT_PER_MRAD;
+  const invNm1 = 1.0 / (N - 1);
+  const usePsiMode = useFourStepPSI !== false;
 
+  // Capture 4 phase-shifted frames (0, pi/2, pi, 3pi/2) with zero per-pixel object allocations
   for (let j = 0; j < N; j++) {
-    const v = -((j / (N - 1)) * 2.0 - 1.0) * 0.88;
+    const v = -((j * invNm1) * 2.0 - 1.0) * 0.88;
+    const v2 = v * v;
+    const vy2 = (v - sy) * (v - sy);
+    const opdTiltY = 2.0 * v * tiltYUm;
+    const rowOff = j * N;
+
     for (let i = 0; i < N; i++) {
-      const u = ((i / (N - 1)) * 2.0 - 1.0) * 0.88;
-      const idx = j * N + i;
+      const u = ((i * invNm1) * 2.0 - 1.0) * 0.88;
+      const r2 = u * u + v2;
+      const cosTheta = 1.0 / Math.sqrt(1.0 + r2 * tan2);
+      const totalOpdUm = twoDisp * cosTheta + (2.0 * u * tiltXUm + opdTiltY);
+      const phi = twoPiOverLambda * totalOpdUm;
 
+      const e1 = Math.exp(-r2 * invW2);
+      const du = u - sx;
+      const e2 = Math.exp(-(du * du + vy2) * invW2);
+      const dc = 0.25 * (e1 * e1 + e2 * e2);
+      const mod = 0.5 * e1 * e2;
+      const cPhi = Math.cos(phi);
+      const sPhi = Math.sin(phi);
+
+      const idx = rowOff + i;
       const baseNoise = idx * 4;
-      const I0Clean = computeOpticsAt(u, v, state.dispUm, dSteps[0]).intensity;
-      const I0 = Math.max(0, Math.min(1, I0Clean + PSI_NOISE_TABLE[baseNoise]));
-      const I1 = Math.max(0, Math.min(1, computeOpticsAt(u, v, state.dispUm, dSteps[1]).intensity + PSI_NOISE_TABLE[baseNoise + 1]));
-      const I2 = Math.max(0, Math.min(1, computeOpticsAt(u, v, state.dispUm, dSteps[2]).intensity + PSI_NOISE_TABLE[baseNoise + 2]));
-      const I3 = Math.max(0, Math.min(1, computeOpticsAt(u, v, state.dispUm, dSteps[3]).intensity + PSI_NOISE_TABLE[baseNoise + 3]));
-
+      const I0Clean = dc + mod * cPhi;
       obsIntensity[idx] = I0Clean;
-      if (useFourStepPSI !== false) {
+
+      if (usePsiMode) {
+        const I0 = Math.max(0, Math.min(1, I0Clean + PSI_NOISE_TABLE[baseNoise]));
+        const I1 = Math.max(0, Math.min(1, (dc - mod * sPhi) + PSI_NOISE_TABLE[baseNoise + 1]));
+        const I2 = Math.max(0, Math.min(1, (dc - mod * cPhi) + PSI_NOISE_TABLE[baseNoise + 2]));
+        const I3 = Math.max(0, Math.min(1, (dc + mod * sPhi) + PSI_NOISE_TABLE[baseNoise + 3]));
         // Classic 4-bucket PSI arctan formula: atan2(I3 - I1, I0 - I2)
         wrapped[idx] = Math.atan2(I3 - I1, I0 - I2);
       } else {
-        const res = computeOpticsAt(u, v, state.dispUm, 0);
-        wrapped[idx] = Math.atan2(Math.sin(res.phi), Math.cos(res.phi));
+        wrapped[idx] = Math.atan2(sPhi, cPhi);
       }
     }
   }
@@ -229,19 +255,25 @@ function runReconstruction(useFourStepPSI = true, refreshNoise = false) {
   // Compute reconstructed intensity from unwrapped phase & calculate RMSE
   let minU = Infinity, maxU = -Infinity, sqErr = 0, count = 0;
   for (let j = 0; j < N; j++) {
-    const v = -((j / (N - 1)) * 2.0 - 1.0) * 0.88;
+    const v = -((j * invNm1) * 2.0 - 1.0) * 0.88;
+    const v2 = v * v;
+    const vy2 = (v - sy) * (v - sy);
+    const rowOff = j * N;
     for (let i = 0; i < N; i++) {
-      const u = ((i / (N - 1)) * 2.0 - 1.0) * 0.88;
-      const idx = j * N + i;
+      const u = ((i * invNm1) * 2.0 - 1.0) * 0.88;
+      const idx = rowOff + i;
       const val = unwrapped[idx];
       if (val < minU) minU = val;
       if (val > maxU) maxU = val;
 
-      const { e1, e2 } = computeOpticsAt(u, v);
+      const r2 = u * u + v2;
+      const e1 = Math.exp(-r2 * invW2);
+      const du = u - sx;
+      const e2 = Math.exp(-(du * du + vy2) * invW2);
       const rInt = 0.25 * (e1 * e1 + e2 * e2 + 2.0 * e1 * e2 * Math.cos(val));
       reconIntensity[idx] = rInt;
 
-      if (u * u + v * v <= 0.72) {
+      if (r2 <= 0.72) {
         const err = rInt - obsIntensity[idx];
         sqErr += err * err;
         count++;
@@ -255,13 +287,18 @@ function runReconstruction(useFourStepPSI = true, refreshNoise = false) {
   reconBuffers.rmse = count > 0 ? Math.sqrt(sqErr / count) : 0;
 }
 
-// Turbo-like perceptual scientific colormap [0..1] -> [r,g,b 0..255]
+// Precomputed 256-entry perceptual scientific colormap LUT for fast 2D canvas rendering
+const COLORMAP_LUT = new Uint8Array(256 * 3);
+for (let k = 0; k < 256; k++) {
+  const x = k / 255;
+  COLORMAP_LUT[k * 3]     = Math.round(255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * x - 3))));
+  COLORMAP_LUT[k * 3 + 1] = Math.round(255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * x - 2))));
+  COLORMAP_LUT[k * 3 + 2] = Math.round(255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * x - 1))));
+}
+
 function scientificColormap(t) {
-  const x = Math.max(0, Math.min(1, t));
-  const r = Math.round(255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * x - 3))));
-  const g = Math.round(255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * x - 2))));
-  const b = Math.round(255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * x - 1))));
-  return [r, g, b];
+  const idx = Math.max(0, Math.min(255, Math.round(t * 255))) * 3;
+  return [COLORMAP_LUT[idx], COLORMAP_LUT[idx + 1], COLORMAP_LUT[idx + 2]];
 }
 
 // =========================================================================
@@ -290,10 +327,15 @@ try {
   </div>`;
   throw err;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const isMobileDevice = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.25 : 1.75));
 renderer.setSize(initW, initH);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+if (renderer.shadowMap) {
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+}
 renderer.xr.enabled = true;
 container.appendChild(renderer.domElement);
 
@@ -317,6 +359,11 @@ if (VRButtonApi) {
   vrMount.appendChild(vrBtn);
 }
 
+let sceneDirtyFrames = 6;
+function requestSceneRender(frames = 4) {
+  if (frames > sceneDirtyFrames) sceneDirtyFrames = frames;
+}
+
 const OrbitControlsCtor = THREE.OrbitControls || window.OrbitControls;
 const controls = new OrbitControlsCtor(camera, renderer.domElement);
 controls.target.set(0, 1.05, -0.45);
@@ -325,13 +372,22 @@ controls.dampingFactor = 0.07;
 controls.minDistance = 0.18;
 controls.maxDistance = 6.5;
 controls.maxPolarAngle = Math.PI * 0.49;
+if (typeof controls.addEventListener === 'function') {
+  controls.addEventListener('change', () => requestSceneRender(2));
+  controls.addEventListener('start', () => requestSceneRender(45));
+}
+if (renderer.domElement && typeof renderer.domElement.addEventListener === 'function') {
+  ['wheel', 'pointerdown', 'touchstart'].forEach(evtName => {
+    renderer.domElement.addEventListener(evtName, () => requestSceneRender(45), { passive: true });
+  });
+}
 
 // Lab Lighting
 scene.add(new THREE.AmbientLight(0x94a3b8, 0.55));
 const keyLight = new THREE.DirectionalLight(0xe0f2fe, 1.35);
 keyLight.position.set(1.6, 3.2, 1.8);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.mapSize.set(isMobileDevice ? 512 : 1024, isMobileDevice ? 512 : 1024);
 scene.add(keyLight);
 
 const rimLight = new THREE.DirectionalLight(0x6366f1, 0.55);
@@ -865,21 +921,49 @@ function render2DFringeCanvas() {
   }
   const data = fImg.data;
   const [cr, cg, cb] = wavelengthToRGB(state.lambdaNm);
+  const cr255 = cr * 255;
+  const cg255 = cg * 255;
+  const cb255 = cb * 255;
+  const lambdaUm = state.lambdaNm * 0.001;
+  const twoPiOverLambda = (2.0 * Math.PI) / lambdaUm;
+  const invW2 = 1.0 / (W_BEAM * W_BEAM);
+  const tan2 = TAN_THETA_MAX * TAN_THETA_MAX;
+  const twoDisp = 2.0 * state.dispUm;
+  const tiltXUm = state.tiltX * 1e-3 * TILT_W_UM;
+  const tiltYUm = state.tiltY * 1e-3 * TILT_W_UM;
+  const sx = state.tiltX * SPOT_SHIFT_PER_MRAD;
+  const sy = state.tiltY * SPOT_SHIFT_PER_MRAD;
+  const invWm1 = 1.0 / (w - 1);
+  const invHm1 = 1.0 / (h - 1);
 
   for (let py = 0; py < h; py++) {
-    const v = -((py / (h - 1)) * 2.0 - 1.0);
+    const v = -((py * invHm1) * 2.0 - 1.0);
+    const v2 = v * v;
+    const vy2 = (v - sy) * (v - sy);
+    const opdTiltY = 2.0 * v * tiltYUm;
+    const rowIdx = py * w;
+
     for (let px = 0; px < w; px++) {
-      const u = (px / (w - 1)) * 2.0 - 1.0;
-      const idx = (py * w + px) * 4;
-      if (u * u + v * v > 0.96) {
+      const u = (px * invWm1) * 2.0 - 1.0;
+      const r2 = u * u + v2;
+      const idx = (rowIdx + px) * 4;
+      if (r2 > 0.96) {
         data[idx] = 8; data[idx + 1] = 12; data[idx + 2] = 20; data[idx + 3] = 255;
         continue;
       }
-      const res = computeOpticsAt(u, v);
-      const lum = 0.04 + 1.05 * res.intensity;
-      data[idx]     = Math.min(255, Math.round(cr * lum * 255));
-      data[idx + 1] = Math.min(255, Math.round(cg * lum * 255));
-      data[idx + 2] = Math.min(255, Math.round(cb * lum * 255));
+      const cosTheta = 1.0 / Math.sqrt(1.0 + r2 * tan2);
+      const phi = twoPiOverLambda * (twoDisp * cosTheta + 2.0 * u * tiltXUm + opdTiltY);
+      const e1 = Math.exp(-r2 * invW2);
+      const du = u - sx;
+      const e2 = Math.exp(-(du * du + vy2) * invW2);
+      const intensity = 0.25 * (e1 * e1 + e2 * e2 + 2.0 * e1 * e2 * Math.cos(phi));
+      const lum = 0.04 + 1.05 * intensity;
+      const rVal = cr255 * lum;
+      const gVal = cg255 * lum;
+      const bVal = cb255 * lum;
+      data[idx]     = rVal > 255 ? 255 : (rVal + 0.5) | 0;
+      data[idx + 1] = gVal > 255 ? 255 : (gVal + 0.5) | 0;
+      data[idx + 2] = bVal > 255 ? 255 : (bVal + 0.5) | 0;
       data[idx + 3] = 255;
     }
   }
@@ -946,18 +1030,20 @@ function render2DReconstructionCanvas() {
       }
 
       if (state.reconMode === 'wrapped') {
-        const norm = (wrapped[gIdx] + Math.PI) / (2.0 * Math.PI);
-        const [r, g, b] = scientificColormap(norm);
-        data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+        const lutIdx = Math.max(0, Math.min(255, (((wrapped[gIdx] + Math.PI) / (2.0 * Math.PI)) * 255 + 0.5) | 0)) * 3;
+        data[idx] = COLORMAP_LUT[lutIdx]; data[idx + 1] = COLORMAP_LUT[lutIdx + 1]; data[idx + 2] = COLORMAP_LUT[lutIdx + 2]; data[idx + 3] = 255;
       } else if (state.reconMode === 'unwrapped') {
-        const norm = (unwrapped[gIdx] - minU) / spanU;
-        const [r, g, b] = scientificColormap(norm);
-        data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+        const lutIdx = Math.max(0, Math.min(255, (((unwrapped[gIdx] - minU) / spanU) * 255 + 0.5) | 0)) * 3;
+        data[idx] = COLORMAP_LUT[lutIdx]; data[idx + 1] = COLORMAP_LUT[lutIdx + 1]; data[idx + 2] = COLORMAP_LUT[lutIdx + 2]; data[idx + 3] = 255;
       } else {
         const val = reconIntensity[gIdx];
-        data[idx]     = Math.min(255, Math.round(cr * (0.04 + 1.05 * val) * 255));
-        data[idx + 1] = Math.min(255, Math.round(cg * (0.04 + 1.05 * val) * 255));
-        data[idx + 2] = Math.min(255, Math.round(cb * (0.04 + 1.05 * val) * 255));
+        const lum = (0.04 + 1.05 * val) * 255;
+        const rVal = cr * lum;
+        const gVal = cg * lum;
+        const bVal = cb * lum;
+        data[idx]     = rVal > 255 ? 255 : (rVal + 0.5) | 0;
+        data[idx + 1] = gVal > 255 ? 255 : (gVal + 0.5) | 0;
+        data[idx + 2] = bVal > 255 ? 255 : (bVal + 0.5) | 0;
         data[idx + 3] = 255;
       }
     }
@@ -1267,8 +1353,12 @@ function syncAll(usePSI = false) {
   render2DFringeCanvas();
   render2DReconstructionCanvas();
   render1DProfileCanvas();
-  renderVR3DMonitor();
+  if (vrOnlyGroup.visible || renderer.xr.isPresenting) {
+    renderVR3DMonitor();
+  }
   updateCalculationSection(m);
+  if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+  requestSceneRender(3);
 }
 
 function updateCalculationSection(m) {
@@ -1504,24 +1594,33 @@ function printExperimentReport() {
 // =========================================================================
 // 7. DOM EVENT LISTENERS
 // =========================================================================
+let syncRafId = 0;
+function scheduleSync() {
+  if (syncRafId) return;
+  syncRafId = requestAnimationFrame(() => {
+    syncRafId = 0;
+    syncAll(false);
+  });
+}
+
 document.getElementById('slider-tilt-x').addEventListener('input', e => {
   const v = parseFloat(e.target.value);
   state.tiltX = Math.abs(v) <= 0.03 ? 0 : v;
-  syncAll(false);
+  scheduleSync();
 });
 document.getElementById('slider-tilt-y').addEventListener('input', e => {
   const v = parseFloat(e.target.value);
   state.tiltY = Math.abs(v) <= 0.03 ? 0 : v;
-  syncAll(false);
+  scheduleSync();
 });
 document.getElementById('btn-zero-tx').addEventListener('click', () => { state.tiltX = 0; syncAll(false); });
 document.getElementById('btn-zero-ty').addEventListener('click', () => { state.tiltY = 0; syncAll(false); });
 document.getElementById('slider-disp').addEventListener('input', e => {
   if (state.psiRunning) return;
   state.dispUm = parseFloat(e.target.value);
-  syncAll(false);
+  scheduleSync();
 });
-document.getElementById('slider-lambda').addEventListener('input', e => { state.lambdaNm = parseFloat(e.target.value); syncAll(false); });
+document.getElementById('slider-lambda').addEventListener('input', e => { state.lambdaNm = parseFloat(e.target.value); scheduleSync(); });
 
 document.querySelectorAll('[data-nudge]').forEach(btn => {
   btn.addEventListener('click', () => adjustParam(btn.dataset.nudge, parseFloat(btn.dataset.delta)));
@@ -1539,7 +1638,7 @@ document.querySelectorAll('[data-recon]').forEach(btn => {
     const map = { unwrapped: 'Unwrapped OPD', wrapped: 'Wrapped Phase', reconstructed: 'Recon Fringe' };
     document.getElementById('lbl-recon-mode').textContent = map[state.reconMode];
     render2DReconstructionCanvas();
-    renderVR3DMonitor();
+    if (vrOnlyGroup.visible || renderer.xr.isPresenting) renderVR3DMonitor();
   });
 });
 
@@ -1626,6 +1725,7 @@ function resizeViewport() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
+  requestSceneRender(3);
 }
 
 window.addEventListener('resize', resizeViewport);
@@ -1648,6 +1748,10 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
+  if (!renderer.xr.isPresenting && !document.body.classList.contains('in-simulation')) {
+    return;
+  }
+
   if (state.autoScan && !state.psiRunning) {
     state.dispUm += scanDir * dt * 1.35;
     if (state.dispUm >= 24.0) { state.dispUm = 24.0; scanDir = -1; }
@@ -1656,11 +1760,9 @@ renderer.setAnimationLoop((now) => {
     syncAll(false);
   }
 
-  // Reset VR button hover scales
-  vrInteractiveMeshes.forEach(m => m.scale.setScalar(1.0));
-
-  // Handle held VR controller triggers & hover highlight
   if (renderer.xr.isPresenting) {
+    // Reset VR button hover scales
+    vrInteractiveMeshes.forEach(m => m.scale.setScalar(1.0));
     xrControllers.forEach((ctrl, i) => {
       tempMatrix.identity().extractRotation(ctrl.matrixWorld);
       raycaster.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
@@ -1673,11 +1775,15 @@ renderer.setAnimationLoop((now) => {
         btn.userData.onPress();
       }
     });
-  } else {
-    controls.update();
+    renderer.render(scene, camera);
+    return;
   }
 
-  renderer.render(scene, camera);
+  if (sceneDirtyFrames > 0) {
+    controls.update();
+    renderer.render(scene, camera);
+    sceneDirtyFrames--;
+  }
 });
 // =========================================================================
 // 9. LEFT HAMBURGER MENU, SECTION NAVIGATION, QUIZZES & FEEDBACK
@@ -1718,6 +1824,7 @@ function switchSection(name) {
   closeNavMenu();
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (name === 'simulation') {
+    requestSceneRender(6);
     requestAnimationFrame(resizeViewport);
   }
 }
