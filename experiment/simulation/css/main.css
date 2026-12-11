@@ -45,31 +45,36 @@ body {
 
 .lab-hero {
   width: 100%;
-  max-width: 1320px;
+  max-width: 700px;
   margin: 0 auto;
   padding: 6px 0 10px;
-  height: clamp(460px, 64vh, 640px);
-  min-height: 440px;
+  height: auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-#webgl-container {
+#bench-2d-container {
   position: relative;
-  flex: 1;
+  flex: none;
   width: 100%;
-  height: 100%;
-  min-height: 420px;
+  max-width: 700px;
+  height: 500px;
+  min-height: 360px;
+  margin: 0 auto;
   border-radius: 10px;
   overflow: hidden;
+  background: #f1f5f9;
   border: 1px solid var(--border);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  touch-action: auto;
 }
 
-#webgl-container canvas {
+#bench-2d-canvas {
   display: block;
-  width: 100% !important;
-  height: 100% !important;
+  width: 100%;
+  height: 100%;
+  cursor: default;
 }
 
 /* Virtual Labs Header */
@@ -114,6 +119,10 @@ body {
   .top-status { gap: 5px; }
   .vlabs-stars { font-size: 12px; margin-right: 1px; }
   .btn.vlabs-pill-btn { padding: 4px 9px; font-size: 11px; }
+  .vlabs-exp-title { font-size: 17px; }
+  .vlabs-breadcrumb { padding: 8px 12px 4px; font-size: 13px; }
+  .sim-toolbar { justify-content: center; padding: 6px 8px; }
+  .sim-laser-btn { margin-right: 0; }
 }
 
 .vlabs-stars {
@@ -197,6 +206,11 @@ body {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 10px;
+}
+
+.sim-laser-btn {
+  margin-right: auto;
+  font-weight: 700;
 }
 
 .brand {
@@ -325,12 +339,19 @@ body {
   gap: 14px;
   margin-bottom: 14px;
   align-items: stretch;
+  min-width: 0;
+}
+
+.panels-grid > *,
+.calc-grid > * {
+  min-width: 0;
 }
 
 /* Section Panels */
 .panel {
   position: static;
   width: 100%;
+  min-width: 0;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -648,33 +669,11 @@ tr:hover td { background: rgba(56, 189, 248, 0.08); }
   line-height: 1.35;
 }
 
-#vr-btn-mount button,
-#vr-btn-mount a {
-  position: static !important;
-  width: auto !important;
-  padding: 6px 12px !important;
-  border-radius: 8px !important;
-  border: 1px solid rgba(129, 140, 248, 0.6) !important;
-  background: linear-gradient(135deg, #4338ca, #0284c7) !important;
-  color: #fff !important;
-  font: 600 12px var(--font-sans) !important;
-  opacity: 1 !important;
-  cursor: pointer !important;
-  bottom: auto !important;
-  left: auto !important;
-  right: auto !important;
-  top: auto !important;
-  transform: none !important;
-  text-decoration: none !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-}
-
 @media (max-width: 900px) {
+  .vlabs-main { padding: 8px 12px 24px; }
   .panels-grid { grid-template-columns: 1fr; }
-  .lab-hero { height: clamp(380px, 58vh, 520px); min-height: 360px; }
-  #webgl-container { min-height: 340px; }
+  .lab-hero { height: auto; min-height: 0; display: block; }
+  #bench-2d-container { flex: none; width: 100%; height: auto; aspect-ratio: 700 / 500; min-height: 240px; }
   .info-grid, .fb-row { grid-template-columns: 1fr; }
 }
 
@@ -1677,5 +1676,7 @@ body.theme-light .ray-notice {
 }
 
 @media (max-width: 640px) {
+  #bench-2d-container { flex: none; width: 100%; height: clamp(235px, 72vw, 300px); min-height: 230px; }
+  .workspace-below { padding: 12px 0 20px; }
   .calc-grid { grid-template-columns: 1fr; }
 }

@@ -1,19 +1,5 @@
 (() => {
   'use strict';
-  if (typeof THREE === 'undefined') {
-    const b = document.getElementById('boot-banner');
-    if (b) b.style.display = 'grid';
-    return;
-  }
-
-  function applySRGB(tex) {
-    if (!tex) return;
-    if ('colorSpace' in tex && THREE.SRGBColorSpace) {
-      tex.colorSpace = THREE.SRGBColorSpace;
-    } else if ('encoding' in tex && THREE.sRGBEncoding) {
-      tex.encoding = THREE.sRGBEncoding;
-    }
-  }
 
 // =========================================================================
 // 1. LAB STATE & PHYSICS ENGINE
@@ -24,7 +10,7 @@ const state = {
   dispUm: 14.0,      // micrometers [-25.0, 25.0]
   lambdaNm: 632.8,   // nanometers [400, 700]
   autoScan: false,
-  showRays: true,
+  showRays: false,
   reconMode: 'unwrapped', // 'unwrapped' | 'wrapped' | 'reconstructed'
   psiRunning: false,
   psiStep: 0,
@@ -302,595 +288,460 @@ function scientificColormap(t) {
 }
 
 // =========================================================================
-// 3. THREE.JS + WEBXR 3D OPTICAL LAB SCENE
+// 3. 2D INTERACTIVE MICHELSON INTERFEROMETER OPTICAL BENCH
 // =========================================================================
-const container = document.getElementById('webgl-container');
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x070b14);
-scene.fog = new THREE.FogExp2(0x070b14, 0.085);
+const benchContainer = document.getElementById('bench-2d-container');
+const benchCanvas = document.getElementById('bench-2d-canvas');
+const b2dCtx = benchCanvas.getContext('2d');
 
-const initW = Math.max(1, container.clientWidth || window.innerWidth);
-const initH = Math.max(1, container.clientHeight || window.innerHeight);
-const camera = new THREE.PerspectiveCamera(50, initW / initH, 0.015, 40);
-// Camera Rig stays at origin on desktop (so OrbitControls works cleanly) and moves to standing position in VR
-const cameraRig = new THREE.Group();
-scene.add(cameraRig);
-camera.position.set(0.68, 1.68, 1.15);
-cameraRig.add(camera);
-
-let renderer;
-try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-} catch (err) {
-  container.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:#f87171;font-family:sans-serif;padding:24px;text-align:center;">
-    <div><h2>WebGL Initialization Failed</h2><p style="color:#94a3b8;margin-top:8px;">${err.message}</p></div>
-  </div>`;
-  throw err;
-}
-const isMobileDevice = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.25 : 1.75));
-renderer.setSize(initW, initH);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-if (renderer.shadowMap) {
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
-}
-renderer.xr.enabled = true;
-container.appendChild(renderer.domElement);
-
-renderer.xr.addEventListener('sessionstart', () => {
-  cameraRig.position.set(0, 0, 1.05);
-  if (typeof vrOnlyGroup !== 'undefined') vrOnlyGroup.visible = true;
-});
-renderer.xr.addEventListener('sessionend', () => {
-  cameraRig.position.set(0, 0, 0);
-  if (typeof vrOnlyGroup !== 'undefined') vrOnlyGroup.visible = false;
-  camera.position.set(0.48, 1.52, 0.78);
-  controls.target.set(0, 1.05, -0.45);
-  controls.update();
-});
-
-// Mount VRButton cleanly
-const vrMount = document.getElementById('vr-btn-mount');
-const VRButtonApi = THREE.VRButton || (typeof VRButton !== 'undefined' ? VRButton : null);
-if (VRButtonApi) {
-  const vrBtn = VRButtonApi.createButton(renderer);
-  vrMount.appendChild(vrBtn);
-}
-
-let sceneDirtyFrames = 6;
-function requestSceneRender(frames = 4) {
-  if (frames > sceneDirtyFrames) sceneDirtyFrames = frames;
-}
-
-const OrbitControlsCtor = THREE.OrbitControls || window.OrbitControls;
-const controls = new OrbitControlsCtor(camera, renderer.domElement);
-controls.target.set(0, 1.05, -0.45);
-controls.enableDamping = true;
-controls.dampingFactor = 0.07;
-controls.minDistance = 0.18;
-controls.maxDistance = 6.5;
-controls.maxPolarAngle = Math.PI * 0.49;
-if (typeof controls.addEventListener === 'function') {
-  controls.addEventListener('change', () => requestSceneRender(2));
-  controls.addEventListener('start', () => requestSceneRender(45));
-}
-if (renderer.domElement && typeof renderer.domElement.addEventListener === 'function') {
-  ['wheel', 'pointerdown', 'touchstart'].forEach(evtName => {
-    renderer.domElement.addEventListener(evtName, () => requestSceneRender(45), { passive: true });
-  });
-}
-
-// Lab Lighting
-scene.add(new THREE.AmbientLight(0x94a3b8, 0.55));
-const keyLight = new THREE.DirectionalLight(0xe0f2fe, 1.35);
-keyLight.position.set(1.6, 3.2, 1.8);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(isMobileDevice ? 512 : 1024, isMobileDevice ? 512 : 1024);
-scene.add(keyLight);
-
-const rimLight = new THREE.DirectionalLight(0x6366f1, 0.55);
-rimLight.position.set(-2.2, 2.0, -1.5);
-scene.add(rimLight);
-
-const laserGlowLight = new THREE.PointLight(0xff3333, 0.6, 1.8);
-laserGlowLight.position.set(0, 1.15, -0.45);
-scene.add(laserGlowLight);
-
-// Lab Room Floor & Grid
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(18, 18),
-  new THREE.MeshStandardMaterial({ color: 0x0b1120, roughness: 0.85, metalness: 0.1 })
-);
-floor.rotation.x = -Math.PI / 2;
-floor.receiveShadow = true;
-scene.add(floor);
-
-const grid = new THREE.GridHelper(14, 28, 0x1e3a5f, 0x132038);
-grid.position.y = 0.002;
-scene.add(grid);
-
-// -------------------------------------------------------------------------
-// Optical Breadboard Table
-// -------------------------------------------------------------------------
-const benchGroup = new THREE.Group();
-scene.add(benchGroup);
-
-const TABLE_Y = 0.90;
-const AXIS_Y = 1.08;
-const BS_POS = new THREE.Vector3(0, AXIS_Y, -0.45);
-
-// Procedural tapped hole breadboard texture
-const bbCanvas = document.createElement('canvas');
-bbCanvas.width = 512; bbCanvas.height = 512;
-const bctx = bbCanvas.getContext('2d');
-bctx.fillStyle = '#181e29';
-bctx.fillRect(0, 0, 512, 512);
-bctx.fillStyle = '#090c12';
-for (let y = 16; y < 512; y += 32) {
-  for (let x = 16; x < 512; x += 32) {
-    bctx.beginPath();
-    bctx.arc(x, y, 4.5, 0, Math.PI * 2);
-    bctx.fill();
-    bctx.strokeStyle = '#334155';
-    bctx.lineWidth = 1;
-    bctx.stroke();
-  }
-}
-const bbTex = new THREE.CanvasTexture(bbCanvas);
-bbTex.wrapS = bbTex.wrapT = THREE.RepeatWrapping;
-bbTex.repeat.set(3, 2.5);
-
-const tableTop = new THREE.Mesh(
-  new THREE.BoxGeometry(1.65, 0.08, 1.35),
-  new THREE.MeshStandardMaterial({ map: bbTex, roughness: 0.45, metalness: 0.72 })
-);
-tableTop.position.set(0, TABLE_Y - 0.04, -0.45);
-tableTop.receiveShadow = true;
-tableTop.castShadow = true;
-benchGroup.add(tableTop);
-
-// Table edge trim & vibration isolation legs
-const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.35 });
-[[-0.72, -1.0], [0.72, -1.0], [-0.72, 0.1], [0.72, 0.1]].forEach(([lx, lz]) => {
-  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, TABLE_Y - 0.08, 16), legMat);
-  leg.position.set(lx, (TABLE_Y - 0.08) / 2, lz);
-  leg.castShadow = true;
-  benchGroup.add(leg);
-});
-
-// Helper: create optical post + base
-const anodizedDark = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.38, metalness: 0.75 });
-const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.9 });
-const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.85 });
-
-function addOpticalPost(parent, x, z, topY = AXIS_Y - 0.04) {
-  const h = topY - TABLE_Y;
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.044, 0.015, 24), anodizedDark);
-  base.position.set(x, TABLE_Y + 0.0075, z);
-  parent.add(base);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, h, 16), steelMat);
-  post.position.set(x, TABLE_Y + 0.015 + h / 2, z);
-  post.castShadow = true;
-  parent.add(post);
-}
-
-// -------------------------------------------------------------------------
-// 1) Laser Source (-X arm)
-// -------------------------------------------------------------------------
-const LASER_X = -0.60;
-addOpticalPost(benchGroup, LASER_X, BS_POS.z, AXIS_Y - 0.035);
-const laserBody = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.036, 0.036, 0.22, 24),
-  new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.7 })
-);
-laserBody.rotation.z = Math.PI / 2;
-laserBody.position.set(LASER_X, AXIS_Y, BS_POS.z);
-laserBody.castShadow = true;
-benchGroup.add(laserBody);
-
-const laserAperture = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.014, 0.014, 0.025, 20),
-  anodizedDark
-);
-laserAperture.rotation.z = Math.PI / 2;
-laserAperture.position.set(LASER_X + 0.115, AXIS_Y, BS_POS.z);
-benchGroup.add(laserAperture);
-
-const laserEmitterGlow = new THREE.Mesh(
-  new THREE.CircleGeometry(0.009, 20),
-  new THREE.MeshBasicMaterial({ color: 0xff2222 })
-);
-laserEmitterGlow.rotation.y = Math.PI / 2;
-laserEmitterGlow.position.set(LASER_X + 0.128, AXIS_Y, BS_POS.z);
-benchGroup.add(laserEmitterGlow);
-
-// -------------------------------------------------------------------------
-// 2) Beam Splitter (BS) & Compensator Plate (at Origin BS_POS)
-// -------------------------------------------------------------------------
-addOpticalPost(benchGroup, BS_POS.x, BS_POS.z, AXIS_Y - 0.055);
-const bsHolder = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.012, 0.11), anodizedDark);
-bsHolder.position.set(BS_POS.x, AXIS_Y - 0.055, BS_POS.z);
-bsHolder.rotation.y = -Math.PI / 4;
-benchGroup.add(bsHolder);
-
-const glassMat = new THREE.MeshPhysicalMaterial({
-  color: 0xa5f3fc,
-  transparent: true,
-  opacity: 0.30,
-  roughness: 0.08,
-  metalness: 0.15,
-  clearcoat: 1.0,
-  reflectivity: 0.9,
-  depthWrite: false,
-  side: THREE.DoubleSide
-});
-const bsPlate = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.095, 0.008), glassMat);
-bsPlate.position.copy(BS_POS);
-bsPlate.rotation.y = -Math.PI / 4;
-benchGroup.add(bsPlate);
-
-// Compensator plate parallel to BS in arm 1
-const compPlate = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.007), glassMat);
-compPlate.position.set(BS_POS.x + 0.085, AXIS_Y, BS_POS.z);
-compPlate.rotation.y = -Math.PI / 4;
-benchGroup.add(compPlate);
-
-// -------------------------------------------------------------------------
-// 3) Movable Mirror M1 (+X arm on Precision Micrometer Stage)
-// -------------------------------------------------------------------------
-const M1_BASE_X = 0.44;
-const stageBase = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.032, 0.11), anodizedDark);
-stageBase.position.set(M1_BASE_X, TABLE_Y + 0.016, BS_POS.z);
-benchGroup.add(stageBase);
-
-// Micrometer barrel along +X
-const microBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.11, 20), steelMat);
-microBarrel.rotation.z = Math.PI / 2;
-microBarrel.position.set(M1_BASE_X + 0.16, TABLE_Y + 0.025, BS_POS.z);
-benchGroup.add(microBarrel);
-
-const microThimble = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.045, 24), brassMat);
-microThimble.rotation.z = Math.PI / 2;
-microThimble.position.set(M1_BASE_X + 0.21, TABLE_Y + 0.025, BS_POS.z);
-benchGroup.add(microThimble);
-
-const m1Carriage = new THREE.Group();
-m1Carriage.position.set(M1_BASE_X, TABLE_Y + 0.032, BS_POS.z);
-benchGroup.add(m1Carriage);
-
-const m1Post = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, AXIS_Y - (TABLE_Y + 0.032), 16), steelMat);
-m1Post.position.y = (AXIS_Y - (TABLE_Y + 0.032)) / 2;
-m1Carriage.add(m1Post);
-
-const m1Mount = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.105, 0.105), anodizedDark);
-m1Mount.position.y = AXIS_Y - (TABLE_Y + 0.032);
-m1Carriage.add(m1Mount);
-
-const mirrorSurfaceMat = new THREE.MeshStandardMaterial({
-  color: 0xf1f5f9,
-  metalness: 0.96,
-  roughness: 0.04
-});
-const m1Glass = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.008, 32), mirrorSurfaceMat);
-m1Glass.rotation.z = Math.PI / 2;
-m1Glass.position.set(-0.014, AXIS_Y - (TABLE_Y + 0.032), 0);
-m1Carriage.add(m1Glass);
-
-// -------------------------------------------------------------------------
-// 4) Fixed Mirror M2 (-Z arm on Kinematic Tilt Mount)
-// -------------------------------------------------------------------------
-const M2_Z = -0.90;
-addOpticalPost(benchGroup, BS_POS.x, M2_Z, AXIS_Y - 0.04);
-const m2Backplate = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.015), anodizedDark);
-m2Backplate.position.set(BS_POS.x, AXIS_Y, M2_Z - 0.022);
-benchGroup.add(m2Backplate);
-
-// Kinematic adjustment screws (visual feedback)
-const knobPitch = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 16), brassMat);
-knobPitch.rotation.x = Math.PI / 2;
-knobPitch.position.set(BS_POS.x + 0.038, AXIS_Y + 0.038, M2_Z - 0.038);
-benchGroup.add(knobPitch);
-
-const knobYaw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 16), brassMat);
-knobYaw.rotation.x = Math.PI / 2;
-knobYaw.position.set(BS_POS.x - 0.038, AXIS_Y - 0.038, M2_Z - 0.038);
-benchGroup.add(knobYaw);
-
-const m2TiltGroup = new THREE.Group();
-m2TiltGroup.position.set(BS_POS.x, AXIS_Y, M2_Z);
-benchGroup.add(m2TiltGroup);
-
-const m2Mount = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.102, 0.016), anodizedDark);
-m2TiltGroup.add(m2Mount);
-const m2Glass = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.008, 32), mirrorSurfaceMat);
-m2Glass.rotation.x = Math.PI / 2;
-m2Glass.position.z = 0.011;
-m2TiltGroup.add(m2Glass);
-
-// -------------------------------------------------------------------------
-// 5) Observation Screen (+Z arm) with Real-Time WebGL Shader
-// -------------------------------------------------------------------------
-const SCREEN_Z = 0.08;
-addOpticalPost(benchGroup, BS_POS.x, SCREEN_Z, AXIS_Y - 0.10);
-
-const screenFrame = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.014), anodizedDark);
-screenFrame.position.set(BS_POS.x, AXIS_Y, SCREEN_Z);
-// Cutout frame look via rim + recessed glowing screen
-benchGroup.add(screenFrame);
-
-const fringeUniforms = {
-  uColor: { value: new THREE.Color(1.0, 0.15, 0.1) },
-  uDispUm: { value: state.dispUm },
-  uLambdaUm: { value: state.lambdaNm * 0.001 },
-  uTiltX: { value: state.tiltX },
-  uTiltY: { value: state.tiltY },
-  uTanMax: { value: TAN_THETA_MAX },
-  uBeamW: { value: W_BEAM },
-  uTiltWUm: { value: TILT_W_UM },
-  uSpotShift: { value: SPOT_SHIFT_PER_MRAD },
-  uRaysOn: { value: 1.0 }
+const view2D = {
+  zoom: 1.0,
+  panX: 0,
+  panY: 0,
+  dragging: false,
+  lastX: 0,
+  lastY: 0
 };
 
-const fringeShaderMat = new THREE.ShaderMaterial({
-  uniforms: fringeUniforms,
-  side: THREE.DoubleSide,
-  vertexShader: `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    precision highp float;
-    varying vec2 vUv;
-    uniform vec3 uColor;
-    uniform float uDispUm;
-    uniform float uLambdaUm;
-    uniform float uTiltX;
-    uniform float uTiltY;
-    uniform float uTanMax;
-    uniform float uBeamW;
-    uniform float uTiltWUm;
-    uniform float uSpotShift;
-    uniform float uRaysOn;
+function drawArrowRay(ctx, x1, y1, x2, y2, color, width = 2.6, dashed = false) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 2) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  if (dashed) ctx.setLineDash([7, 5]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
 
-    void main() {
-      vec2 p = vUv * 2.0 - 1.0;
-      float r2 = dot(p, p);
-      if (r2 > 0.98) {
-        gl_FragColor = vec4(0.03, 0.04, 0.06, 1.0);
-        return;
-      }
-      if (uRaysOn < 0.5) {
-        gl_FragColor = vec4(0.03, 0.04, 0.07, 1.0);
-        return;
-      }
-      float cosTheta = 1.0 / sqrt(1.0 + r2 * uTanMax * uTanMax);
-      float opdCirc = 2.0 * uDispUm * cosTheta;
-      float opdTilt = 2.0 * (uTiltX * 1e-3 * p.x * uTiltWUm + uTiltY * 1e-3 * p.y * uTiltWUm);
-      float phi = (6.28318530718 / uLambdaUm) * (opdCirc + opdTilt);
-
-      vec2 s = vec2(uTiltX, uTiltY) * uSpotShift;
-      float e1 = exp(-r2 / (uBeamW * uBeamW));
-      float e2 = exp(-dot(p - s, p - s) / (uBeamW * uBeamW));
-      float intensity = 0.25 * (e1 * e1 + e2 * e2 + 2.0 * e1 * e2 * cos(phi));
-
-      vec3 col = uColor * (0.04 + 1.15 * intensity);
-      // Subtle frosted glass vignette
-      col *= smoothstep(1.0, 0.85, sqrt(r2));
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `
-});
-
-// Double-sided translucent screen so fringes are visible from both front & back
-const screenFront = new THREE.Mesh(new THREE.PlaneGeometry(0.23, 0.23), fringeShaderMat);
-screenFront.position.set(BS_POS.x, AXIS_Y, SCREEN_Z + 0.009);
-benchGroup.add(screenFront);
-
-const screenBack = new THREE.Mesh(new THREE.PlaneGeometry(0.23, 0.23), fringeShaderMat);
-screenBack.position.set(BS_POS.x, AXIS_Y, SCREEN_Z - 0.009);
-screenBack.rotation.y = Math.PI;
-benchGroup.add(screenBack);
-
-// -------------------------------------------------------------------------
-// 6) Dynamic 3D Laser Ray Paths (Shows misalignment ray deflection!)
-// -------------------------------------------------------------------------
-const rayGroup = new THREE.Group();
-scene.add(rayGroup);
-
-function makeRayCylinder(colorHex = 0xff3333) {
-  const geo = new THREE.CylinderGeometry(0.0032, 0.0032, 1, 10);
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    transparent: true,
-    opacity: 0.82
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  rayGroup.add(mesh);
-  return mesh;
-}
-
-const rayLaserToBS = makeRayCylinder();
-const rayBSToM1 = makeRayCylinder();
-const rayM1ToBS = makeRayCylinder();
-const rayBSToScreen1 = makeRayCylinder();
-const rayBSToM2 = makeRayCylinder();
-const rayM2ToBS = makeRayCylinder();
-const rayBSToScreen2 = makeRayCylinder();
-
-// Subtle diverging interference cone from BS toward the observation screen
-const coneLen = SCREEN_Z - BS_POS.z - 0.015;
-const beamConeMat = new THREE.MeshBasicMaterial({
-  color: 0xff3333,
-  transparent: true,
-  opacity: 0.09,
-  side: THREE.DoubleSide,
-  depthWrite: false
-});
-const beamCone = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.108, coneLen, 32, 1, true), beamConeMat);
-beamCone.rotation.x = Math.PI / 2;
-beamCone.position.set(BS_POS.x, AXIS_Y, BS_POS.z + coneLen / 2);
-rayGroup.add(beamCone);
-
-function positionRay(mesh, pA, pB) {
-  const dir = new THREE.Vector3().subVectors(pB, pA);
-  const len = dir.length();
-  mesh.position.copy(pA).addScaledVector(dir, 0.5);
-  mesh.scale.set(1, len, 1);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-}
-
-// -------------------------------------------------------------------------
-// 7) 3D In-World Lab Monitor & Interactive VR Control Console (VR-Only so desktop 3D stays unobstructed)
-// -------------------------------------------------------------------------
-const vrOnlyGroup = new THREE.Group();
-vrOnlyGroup.visible = false;
-scene.add(vrOnlyGroup);
-
-// A large 3D holographic/lab monitor next to the bench for VR viewing
-const monitorCanvas = document.createElement('canvas');
-monitorCanvas.width = 640;
-monitorCanvas.height = 440;
-const mctx = monitorCanvas.getContext('2d');
-const monitorTex = new THREE.CanvasTexture(monitorCanvas);
-applySRGB(monitorTex);
-
-const monitorGroup = new THREE.Group();
-monitorGroup.position.set(0.84, 1.38, -0.78);
-monitorGroup.rotation.y = -0.52;
-vrOnlyGroup.add(monitorGroup);
-
-// Floor stand for 3D lab monitor
-const monStandPole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 1.38, 16), anodizedDark);
-monStandPole.position.set(0.84, 0.69, -0.78);
-vrOnlyGroup.add(monStandPole);
-const monStandBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.02, 24), legMat);
-monStandBase.position.set(0.84, 0.01, -0.78);
-vrOnlyGroup.add(monStandBase);
-
-const monitorBezel = new THREE.Mesh(
-  new THREE.BoxGeometry(0.76, 0.53, 0.025),
-  new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 })
-);
-monitorGroup.add(monitorBezel);
-
-const monitorScreen = new THREE.Mesh(
-  new THREE.PlaneGeometry(0.72, 0.495),
-  new THREE.MeshBasicMaterial({ map: monitorTex })
-);
-monitorScreen.position.z = 0.014;
-monitorGroup.add(monitorScreen);
-
-// Interactive 3D VR Control Console on left side of optical table
-const vrConsoleGroup = new THREE.Group();
-vrConsoleGroup.position.set(-0.88, 1.24, -0.18);
-vrConsoleGroup.rotation.y = 0.56;
-vrConsoleGroup.rotation.x = -0.22;
-vrOnlyGroup.add(vrConsoleGroup);
-
-const conStandPole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 1.22, 16), anodizedDark);
-conStandPole.position.set(-0.88, 0.61, -0.18);
-vrOnlyGroup.add(conStandPole);
-const conStandBase = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.02, 24), legMat);
-conStandBase.position.set(-0.88, 0.01, -0.18);
-vrOnlyGroup.add(conStandBase);
-
-const consoleBoard = new THREE.Mesh(
-  new THREE.BoxGeometry(0.56, 0.48, 0.02),
-  new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.5 })
-);
-vrConsoleGroup.add(consoleBoard);
-
-const vrInteractiveMeshes = [];
-function addVRButton(label, x, y, w, h, color, onPress, continuous = false) {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 96;
-  const ctx = c.getContext('2d');
+  const mx = x1 + dx * 0.55;
+  const my = y1 + dy * 0.55;
+  const angle = Math.atan2(dy, dx);
+  const head = 7.5;
   ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 256, 96);
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, 250, 90);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 34px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 128, 48);
-
-  const tex = new THREE.CanvasTexture(c);
-  applySRGB(tex);
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, 0.018),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 })
-  );
-  mesh.position.set(x, y, 0.016);
-  mesh.userData = { label, onPress, continuous, baseScale: 1 };
-  vrConsoleGroup.add(mesh);
-  vrInteractiveMeshes.push(mesh);
-  return mesh;
+  ctx.beginPath();
+  ctx.moveTo(mx + Math.cos(angle) * head, my + Math.sin(angle) * head);
+  ctx.lineTo(mx + Math.cos(angle + 2.45) * head * 0.78, my + Math.sin(angle + 2.45) * head * 0.78);
+  ctx.lineTo(mx + Math.cos(angle - 2.45) * head * 0.78, my + Math.sin(angle - 2.45) * head * 0.78);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
-// Populate 3D VR Console Buttons
-addVRButton('Tilt X −', -0.16, 0.14, 0.18, 0.065, '#1e3a8a', () => adjustParam('tiltX', -0.05), true);
-addVRButton('Tilt X +',  0.16, 0.14, 0.18, 0.065, '#1e3a8a', () => adjustParam('tiltX',  0.05), true);
-addVRButton('Tilt Y −', -0.16, 0.055, 0.18, 0.065, '#1e3a8a', () => adjustParam('tiltY', -0.05), true);
-addVRButton('Tilt Y +',  0.16, 0.055, 0.18, 0.065, '#1e3a8a', () => adjustParam('tiltY',  0.05), true);
-addVRButton('Δd −0.1',  -0.16, -0.03, 0.18, 0.065, '#0f766e', () => adjustParam('disp', -0.08), true);
-addVRButton('Δd +0.1',   0.16, -0.03, 0.18, 0.065, '#0f766e', () => adjustParam('disp',  0.08), true);
-addVRButton('λ Cycle',  -0.16, -0.125, 0.18, 0.065, '#6d28d9', () => cycleWavelength(), false);
-addVRButton('PSI Recon', 0.16, -0.125, 0.18, 0.065, '#0284c7', () => triggerPSICapture(), false);
-addVRButton('Log Data', -0.16, -0.20, 0.18, 0.055, '#059669', () => logCurrentMeasurement(), false);
-addVRButton('Misalign',  0.0,  -0.20, 0.13, 0.055, '#b45309', () => misalignLab(), false);
-addVRButton('Align 0',   0.16, -0.20, 0.13, 0.055, '#334155', () => alignLab(), false);
+const BENCH_2D_W = 700;
+const BENCH_2D_H = 500;
 
-// WebXR Controllers + Laser Pointers
-const XRControllerModelFactoryCtor = THREE.XRControllerModelFactory || window.XRControllerModelFactory;
-const controllerModelFactory = XRControllerModelFactoryCtor ? new XRControllerModelFactoryCtor() : null;
-const xrControllers = [];
-const activeControllerPress = { 0: null, 1: null };
-const raycaster = new THREE.Raycaster();
-const tempMatrix = new THREE.Matrix4();
+function get2DBenchScale(cw, ch) {
+  const pad = cw < 520 ? 4 : 14;
+  return Math.min((cw - pad) / BENCH_2D_W, (ch - pad) / BENCH_2D_H) * view2D.zoom;
+}
 
-for (let i = 0; i < 2; i++) {
-  const controller = renderer.xr.getController(i);
-  const lineGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, 0, -2.5)
-  ]);
-  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
-  controller.add(line);
+function clamp2DBenchPan(cw, ch) {
+  if (view2D.zoom <= 1.001 || cw <= 1 || ch <= 1) {
+    view2D.panX = 0;
+    view2D.panY = 0;
+    return;
+  }
+  const scale = get2DBenchScale(cw, ch);
+  const maxPanX = Math.max(0, (BENCH_2D_W * scale - cw) * 0.5);
+  const maxPanY = Math.max(0, (BENCH_2D_H * scale - ch) * 0.5);
+  view2D.panX = Math.max(-maxPanX, Math.min(maxPanX, view2D.panX));
+  view2D.panY = Math.max(-maxPanY, Math.min(maxPanY, view2D.panY));
+}
 
-  controller.addEventListener('selectstart', () => {
-    tempMatrix.identity().extractRotation(controller.matrixWorld);
-    raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
-    raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
-    const hits = raycaster.intersectObjects(vrInteractiveMeshes, false);
-    if (hits.length > 0) {
-      const hitMesh = hits[0].object;
-      hitMesh.userData.onPress();
-      activeControllerPress[i] = hitMesh;
+function render2DOpticalBench() {
+  if (!benchCanvas || !b2dCtx) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = benchCanvas.width / dpr;
+  const ch = benchCanvas.height / dpr;
+  if (cw <= 1 || ch <= 1) return;
+
+  b2dCtx.save();
+  b2dCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  b2dCtx.fillStyle = '#f1f5f9';
+  b2dCtx.fillRect(0, 0, cw, ch);
+
+  const VW = BENCH_2D_W;
+  const VH = BENCH_2D_H;
+  const scale = get2DBenchScale(cw, ch);
+  clamp2DBenchPan(cw, ch);
+  const originX = cw * 0.5 + view2D.panX - (VW * 0.5) * scale;
+  const originY = ch * 0.5 + view2D.panY - (VH * 0.5) * scale;
+
+  b2dCtx.translate(originX, originY);
+  b2dCtx.scale(scale, scale);
+
+  // Full-bleed tapped optical breadboard mounting grid (no inner boxed frame)
+  const visLeft = -originX / scale;
+  const visTop = -originY / scale;
+  const visRight = visLeft + cw / scale;
+  const visBottom = visTop + ch / scale;
+  const gridStep = 36;
+  const gxStart = Math.floor(visLeft / gridStep) * gridStep;
+  const gyStart = Math.floor(visTop / gridStep) * gridStep;
+  b2dCtx.fillStyle = 'rgba(100, 116, 139, 0.25)';
+  for (let gx = gxStart; gx <= visRight + gridStep; gx += gridStep) {
+    for (let gy = gyStart; gy <= visBottom + gridStep; gy += gridStep) {
+      b2dCtx.beginPath();
+      b2dCtx.arc(gx, gy, 1.8, 0, Math.PI * 2);
+      b2dCtx.fill();
+    }
+  }
+
+  const BS_X = 310;
+  const BS_Y = 215;
+  const LASER_OUT_X = 132;
+  const M1_BASE_X = 558;
+  const m1ShiftPx = state.dispUm * 1.15;
+  const M1_FACE_X = M1_BASE_X + m1ShiftPx;
+  const M2_Y = 60;
+  const SCREEN_Y = 360;
+
+  const [cr, cg, cb] = wavelengthToRGB(state.lambdaNm);
+  const beamCss = `rgb(${Math.round(cr * 255)}, ${Math.round(cg * 255)}, ${Math.round(cb * 255)})`;
+  const beamSoft = `rgba(${Math.round(cr * 255)}, ${Math.round(cg * 255)}, ${Math.round(cb * 255)}, 0.14)`;
+
+  if (state.showRays) {
+    b2dCtx.fillStyle = beamSoft;
+    b2dCtx.beginPath();
+    b2dCtx.moveTo(BS_X - 8, BS_Y + 26);
+    b2dCtx.lineTo(BS_X + 8, BS_Y + 26);
+    b2dCtx.lineTo(BS_X + 64, SCREEN_Y - 4);
+    b2dCtx.lineTo(BS_X - 64, SCREEN_Y - 4);
+    b2dCtx.closePath();
+    b2dCtx.fill();
+  }
+
+  // Faint optical axis guides
+  b2dCtx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+  b2dCtx.lineWidth = 1;
+  b2dCtx.setLineDash([4, 4]);
+  b2dCtx.beginPath();
+  b2dCtx.moveTo(LASER_OUT_X, BS_Y); b2dCtx.lineTo(M1_BASE_X + 42, BS_Y);
+  b2dCtx.moveTo(BS_X, M2_Y); b2dCtx.lineTo(BS_X, SCREEN_Y);
+  b2dCtx.stroke();
+  b2dCtx.setLineDash([]);
+
+  // Dynamic 2D Laser Rays
+  if (state.showRays) {
+    drawArrowRay(b2dCtx, LASER_OUT_X, BS_Y, BS_X - 6, BS_Y, beamCss, 3.0);
+    drawArrowRay(b2dCtx, BS_X + 6, BS_Y - 3, M1_FACE_X, BS_Y - 3, beamCss, 2.3);
+    drawArrowRay(b2dCtx, M1_FACE_X, BS_Y + 3, BS_X + 6, BS_Y + 3, beamCss, 2.3);
+    drawArrowRay(b2dCtx, BS_X - 2, BS_Y + 6, BS_X - 2, SCREEN_Y - 5, beamCss, 2.3);
+
+    drawArrowRay(b2dCtx, BS_X - 4, BS_Y - 6, BS_X - 4, M2_Y + 7, beamCss, 2.3);
+    const tiltXRadVisual = state.tiltX * 0.045;
+    const deflPx = Math.max(-72, Math.min(72, Math.tan(tiltXRadVisual * 2.0) * (SCREEN_Y - M2_Y)));
+    const hasYDefl = Math.abs(state.tiltY) > 0.15;
+    const bsRetX = BS_X + deflPx * 0.48;
+    const scrHitX = BS_X + deflPx;
+    drawArrowRay(b2dCtx, BS_X + 2, M2_Y + 7, bsRetX, BS_Y - 4, beamCss, 2.2, Math.abs(deflPx) > 4 || hasYDefl);
+    drawArrowRay(b2dCtx, bsRetX, BS_Y + 4, scrHitX, SCREEN_Y - 5, beamCss, 2.2, Math.abs(deflPx) > 4 || hasYDefl);
+    if (hasYDefl) {
+      // Out-of-plane Y-axis tilt beam elevation cue (parallel ghost ray, zero horizontal X bend)
+      const yCueShift = Math.max(-8, Math.min(8, state.tiltY * 2.4));
+      b2dCtx.save();
+      b2dCtx.strokeStyle = beamCss;
+      b2dCtx.globalAlpha = 0.45;
+      b2dCtx.lineWidth = 1.6;
+      b2dCtx.setLineDash([3, 3]);
+      b2dCtx.beginPath();
+      b2dCtx.moveTo(BS_X + 2 + yCueShift, M2_Y + 7);
+      b2dCtx.lineTo(scrHitX + yCueShift, SCREEN_Y - 5);
+      b2dCtx.stroke();
+      b2dCtx.restore();
+    }
+  }
+
+  // 1) Tunable Laser Source
+  b2dCtx.fillStyle = '#1e293b';
+  b2dCtx.strokeStyle = '#0f172a';
+  b2dCtx.lineWidth = 1.6;
+  b2dCtx.beginPath();
+  b2dCtx.roundRect(20, BS_Y - 24, 102, 48, 8);
+  b2dCtx.fill();
+  b2dCtx.stroke();
+  b2dCtx.fillStyle = '#334155';
+  b2dCtx.fillRect(122, BS_Y - 10, 10, 20);
+  b2dCtx.fillStyle = state.showRays ? beamCss : '#64748b';
+  b2dCtx.beginPath();
+  b2dCtx.arc(131, BS_Y, 4.5, 0, Math.PI * 2);
+  b2dCtx.fill();
+  b2dCtx.fillStyle = '#f8fafc';
+  b2dCtx.font = 'bold 12px system-ui, sans-serif';
+  b2dCtx.textAlign = 'center';
+  b2dCtx.fillText('LASER', 71, BS_Y - 3);
+  b2dCtx.fillStyle = '#94a3b8';
+  b2dCtx.font = '11px monospace';
+  b2dCtx.fillText(`${state.lambdaNm.toFixed(1)} nm`, 71, BS_Y + 14);
+
+  // 2) 50:50 Beam Splitter
+  b2dCtx.save();
+  b2dCtx.translate(BS_X, BS_Y);
+  b2dCtx.rotate(-Math.PI / 4);
+  b2dCtx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+  b2dCtx.strokeStyle = '#0284c7';
+  b2dCtx.lineWidth = 2;
+  b2dCtx.fillRect(-34, -8, 68, 16);
+  b2dCtx.strokeRect(-34, -8, 68, 16);
+  b2dCtx.strokeStyle = '#0369a1';
+  b2dCtx.lineWidth = 2.4;
+  b2dCtx.beginPath();
+  b2dCtx.moveTo(-32, 0); b2dCtx.lineTo(32, 0);
+  b2dCtx.stroke();
+  b2dCtx.restore();
+  b2dCtx.fillStyle = '#0f172a';
+  b2dCtx.font = 'bold 11.5px system-ui, sans-serif';
+  b2dCtx.textAlign = 'right';
+  b2dCtx.fillText('Beam Splitter (50:50)', BS_X - 38, BS_Y - 26);
+
+  // 3) Compensator Plate
+  const COMP_X = 410;
+  b2dCtx.save();
+  b2dCtx.translate(COMP_X, BS_Y);
+  b2dCtx.rotate(-Math.PI / 4);
+  b2dCtx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+  b2dCtx.strokeStyle = '#475569';
+  b2dCtx.lineWidth = 1.6;
+  b2dCtx.fillRect(-30, -5, 60, 10);
+  b2dCtx.strokeRect(-30, -5, 60, 10);
+  b2dCtx.restore();
+  b2dCtx.fillStyle = '#334155';
+  b2dCtx.font = '600 11px system-ui, sans-serif';
+  b2dCtx.textAlign = 'center';
+  b2dCtx.fillText('Compensator', COMP_X, BS_Y - 36);
+
+  // 4) Movable Mirror M1 + Micrometer Translation Stage
+  b2dCtx.fillStyle = '#cbd5e1';
+  b2dCtx.fillRect(M1_BASE_X - 38, BS_Y + 38, 112, 10);
+  b2dCtx.strokeStyle = '#64748b';
+  b2dCtx.lineWidth = 1;
+  for (let t = -20; t <= 20; t += 10) {
+    const tx = M1_BASE_X + t * 1.15;
+    b2dCtx.beginPath();
+    b2dCtx.moveTo(tx, BS_Y + 38);
+    b2dCtx.lineTo(tx, BS_Y + (t === 0 ? 52 : 47));
+    b2dCtx.stroke();
+  }
+  b2dCtx.fillStyle = '#475569';
+  b2dCtx.fillRect(M1_FACE_X + 18, BS_Y - 8, 42, 16);
+  b2dCtx.fillStyle = '#d97706';
+  b2dCtx.fillRect(M1_FACE_X + 58, BS_Y - 11, 20, 22);
+  b2dCtx.fillStyle = '#1e293b';
+  b2dCtx.fillRect(M1_FACE_X, BS_Y - 36, 18, 72);
+  b2dCtx.fillStyle = '#e2e8f0';
+  b2dCtx.strokeStyle = '#0284c7';
+  b2dCtx.lineWidth = 1.6;
+  b2dCtx.fillRect(M1_FACE_X - 6, BS_Y - 34, 6, 68);
+  b2dCtx.strokeRect(M1_FACE_X - 6, BS_Y - 34, 6, 68);
+
+  b2dCtx.fillStyle = '#0f172a';
+  b2dCtx.font = 'bold 12px system-ui, sans-serif';
+  b2dCtx.textAlign = 'center';
+  b2dCtx.fillText('Movable Mirror M₁', M1_BASE_X + 10, BS_Y - 52);
+  b2dCtx.fillStyle = '#0284c7';
+  b2dCtx.font = 'bold 11.5px monospace';
+  b2dCtx.fillText(`Δd = ${state.dispUm.toFixed(3)} μm`, M1_BASE_X + 10, BS_Y + 70);
+
+  // 5) Fixed Mirror M2 + Kinematic Tilt Mount
+  b2dCtx.fillStyle = '#1e293b';
+  b2dCtx.fillRect(BS_X - 46, M2_Y - 26, 92, 12);
+  b2dCtx.fillStyle = '#d97706';
+  b2dCtx.fillRect(BS_X - 38, M2_Y - 34, 12, 8);
+  b2dCtx.fillRect(BS_X + 26, M2_Y - 34, 12, 8);
+
+  // Only Tilt X rotates M2 in-plane (left/right X deflection); Tilt Y tilts out-of-plane (vertical foreshortening)
+  const m2TiltXAngle = state.tiltX * 0.045;
+  const m2TiltYScale = Math.max(0.42, 1.0 - Math.abs(state.tiltY) * 0.16);
+  const m2TiltYShift = state.tiltY * 1.4;
+  b2dCtx.save();
+  b2dCtx.translate(BS_X, M2_Y + m2TiltYShift);
+  b2dCtx.rotate(m2TiltXAngle);
+  b2dCtx.scale(1, m2TiltYScale);
+  b2dCtx.fillStyle = '#334155';
+  b2dCtx.fillRect(-38, -8, 76, 10);
+  b2dCtx.fillStyle = '#e2e8f0';
+  b2dCtx.strokeStyle = Math.hypot(state.tiltX, state.tiltY) <= 0.20 ? '#059669' : '#dc2626';
+  b2dCtx.lineWidth = 1.8;
+  b2dCtx.fillRect(-36, 2, 72, 6);
+  b2dCtx.strokeRect(-36, 2, 72, 6);
+  if (Math.abs(state.tiltY) > 0.15) {
+    // Visual out-of-plane bevel cue showing top/bottom Y-axis pitch direction
+    b2dCtx.fillStyle = state.tiltY > 0 ? 'rgba(217, 119, 6, 0.85)' : 'rgba(2, 132, 199, 0.85)';
+    b2dCtx.fillRect(-36, state.tiltY > 0 ? -8 : 8, 72, 2.5);
+  }
+  b2dCtx.restore();
+
+  b2dCtx.fillStyle = '#0f172a';
+  b2dCtx.font = 'bold 12px system-ui, sans-serif';
+  b2dCtx.textAlign = 'left';
+  b2dCtx.fillText('Fixed Mirror M₂ (Tilt Mount)', BS_X + 58, M2_Y - 6);
+  b2dCtx.fillStyle = Math.hypot(state.tiltX, state.tiltY) <= 0.20 ? '#059669' : '#dc2626';
+  b2dCtx.font = 'bold 11px monospace';
+  b2dCtx.fillText(`Tilt: (${state.tiltX.toFixed(2)}, ${state.tiltY.toFixed(2)}) mrad`, BS_X + 58, M2_Y + 12);
+
+  // 6) Observation Screen + Live Embedded Fringe View
+  b2dCtx.fillStyle = '#0f172a';
+  b2dCtx.beginPath();
+  b2dCtx.roundRect(BS_X - 78, SCREEN_Y - 4, 156, 10, 4);
+  b2dCtx.fill();
+
+  const detSize = 96;
+  const detX = BS_X - detSize * 0.5;
+  const detY = SCREEN_Y + 12;
+  b2dCtx.fillStyle = '#050811';
+  b2dCtx.strokeStyle = '#334155';
+  b2dCtx.lineWidth = 2;
+  b2dCtx.beginPath();
+  b2dCtx.roundRect(detX - 3, detY - 3, detSize + 6, detSize + 6, 8);
+  b2dCtx.fill();
+  b2dCtx.stroke();
+  if (fringeCanvas) {
+    b2dCtx.drawImage(fringeCanvas, detX, detY, detSize, detSize);
+  }
+
+  b2dCtx.fillStyle = '#0f172a';
+  b2dCtx.font = 'bold 12px system-ui, sans-serif';
+  b2dCtx.textAlign = 'left';
+  b2dCtx.fillText('Observation Screen', detX + detSize + 18, detY + 26);
+  const m = getLabMetrics();
+  b2dCtx.fillStyle = !state.showRays ? '#d97706' : (m.status === 'ALIGNED' ? '#059669' : (m.status === 'NEAR ALIGN' ? '#d97706' : '#dc2626'));
+  b2dCtx.font = 'bold 11.5px monospace';
+  b2dCtx.fillText(!state.showRays ? 'RAYS OFF' : `${m.status} • V=${m.visibility.toFixed(2)}`, detX + detSize + 18, detY + 46);
+  b2dCtx.fillStyle = '#475569';
+  b2dCtx.font = '11px monospace';
+  b2dCtx.fillText(`Rings N = ${state.showRays ? m.ringCount.toFixed(2) : '0.00'} | I₀ = ${state.showRays ? m.centerIntensity.toFixed(2) : '0.00'}`, detX + detSize + 18, detY + 66);
+
+  b2dCtx.restore();
+
+  // Fixed overlay hint pill (screen coordinates)
+  b2dCtx.save();
+  b2dCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const compactHint = cw < 520;
+  const canDrag = view2D.zoom > 1.001;
+  const hintTxt = compactHint
+    ? (canDrag ? `2-Finger Drag • Zoom: ${(view2D.zoom * 100).toFixed(0)}%` : `2D Bench • Zoom: ${(view2D.zoom * 100).toFixed(0)}%`)
+    : (canDrag ? `2D Optical Bench • Drag / 2-Finger Pan • Zoom: ${(view2D.zoom * 100).toFixed(0)}%` : `2D Optical Bench • Zoom: ${(view2D.zoom * 100).toFixed(0)}%`);
+  const pillW = compactHint ? (canDrag ? 174 : 142) : (canDrag ? 314 : 196);
+  const pillH = compactHint ? 18 : 22;
+  const pillY = ch - pillH - 6;
+  b2dCtx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  b2dCtx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  b2dCtx.lineWidth = 1;
+  b2dCtx.beginPath();
+  b2dCtx.roundRect(10, pillY, pillW, pillH, 6);
+  b2dCtx.fill();
+  b2dCtx.stroke();
+  b2dCtx.fillStyle = '#475569';
+  b2dCtx.font = compactHint ? '600 9.5px system-ui, sans-serif' : '600 11px system-ui, sans-serif';
+  b2dCtx.textAlign = 'left';
+  b2dCtx.fillText(hintTxt, 18, pillY + (compactHint ? 12.5 : 15));
+  b2dCtx.restore();
+}
+
+let activeTouchMid = null;
+
+function getTouchMidpoint(touches) {
+  return {
+    x: (touches[0].clientX + touches[1].clientX) * 0.5,
+    y: (touches[0].clientY + touches[1].clientY) * 0.5
+  };
+}
+
+function sync2DBenchInteractionMode() {
+  const canDrag = view2D.zoom > 1.001;
+  if (!canDrag) {
+    view2D.panX = 0;
+    view2D.panY = 0;
+    view2D.dragging = false;
+    activeTouchMid = null;
+  } else if (benchCanvas) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    clamp2DBenchPan(benchCanvas.width / dpr, benchCanvas.height / dpr);
+  }
+  if (benchCanvas) {
+    benchCanvas.style.cursor = canDrag ? (view2D.dragging ? 'grabbing' : 'grab') : 'default';
+  }
+  if (benchContainer) {
+    benchContainer.style.touchAction = canDrag ? 'pan-y' : 'auto';
+  }
+}
+
+// 2D Canvas Pan: Active Only When Zoomed > 100% (Mouse Drag or 2-Finger Touch Drag)
+if (benchCanvas) {
+  sync2DBenchInteractionMode();
+  benchCanvas.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || view2D.zoom <= 1.001) return;
+    view2D.dragging = true;
+    view2D.lastX = e.clientX;
+    view2D.lastY = e.clientY;
+    benchCanvas.style.cursor = 'grabbing';
+    if (benchCanvas.setPointerCapture) {
+      try { benchCanvas.setPointerCapture(e.pointerId); } catch {}
     }
   });
-  controller.addEventListener('selectend', () => {
-    activeControllerPress[i] = null;
+  benchCanvas.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch' || !view2D.dragging || view2D.zoom <= 1.001) return;
+    view2D.panX += e.clientX - view2D.lastX;
+    view2D.panY += e.clientY - view2D.lastY;
+    view2D.lastX = e.clientX;
+    view2D.lastY = e.clientY;
+    render2DOpticalBench();
   });
+  const endPan = () => {
+    view2D.dragging = false;
+    sync2DBenchInteractionMode();
+  };
+  benchCanvas.addEventListener('pointerup', endPan);
+  benchCanvas.addEventListener('pointercancel', endPan);
 
-  cameraRig.add(controller);
-  xrControllers.push(controller);
+  benchCanvas.addEventListener('touchstart', e => {
+    if (view2D.zoom > 1.001 && e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      activeTouchMid = getTouchMidpoint(e.touches);
+    } else {
+      activeTouchMid = null;
+    }
+  }, { passive: false });
 
-  const grip = renderer.xr.getControllerGrip(i);
-  if (controllerModelFactory) {
-    grip.add(controllerModelFactory.createControllerModel(grip));
-  }
-  cameraRig.add(grip);
+  benchCanvas.addEventListener('touchmove', e => {
+    if (view2D.zoom > 1.001 && e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      const mid = getTouchMidpoint(e.touches);
+      if (activeTouchMid) {
+        view2D.panX += mid.x - activeTouchMid.x;
+        view2D.panY += mid.y - activeTouchMid.y;
+        render2DOpticalBench();
+      }
+      activeTouchMid = mid;
+    } else {
+      activeTouchMid = null;
+    }
+  }, { passive: false });
+
+  const endTouchPan = e => {
+    if (!e.touches || e.touches.length !== 2) {
+      activeTouchMid = null;
+    }
+  };
+  benchCanvas.addEventListener('touchend', endTouchPan);
+  benchCanvas.addEventListener('touchcancel', endTouchPan);
+
+  benchCanvas.addEventListener('dblclick', () => {
+    view2D.zoom = 1.0;
+    sync2DBenchInteractionMode();
+    render2DOpticalBench();
+  });
 }
 
 // =========================================================================
-// 4. 2D CANVASES (FRINGE DETECTOR, RECONSTRUCTION, 1D PROFILE, 3D MONITOR)
+// 4. 2D CANVASES (FRINGE DETECTOR, RECONSTRUCTION, 1D PROFILE)
 // =========================================================================
 const fringeCanvas = document.getElementById('canvas-fringe');
 const fCtx = fringeCanvas.getContext('2d');
@@ -1217,91 +1068,10 @@ function render1DProfileCanvas() {
   pCtx.textAlign = 'left';
 }
 
-function renderVR3DMonitor() {
-  const W = monitorCanvas.width;
-  const H = monitorCanvas.height;
-  mctx.fillStyle = '#090f1d';
-  mctx.fillRect(0, 0, W, H);
-
-  mctx.fillStyle = '#38bdf8';
-  mctx.font = 'bold 20px system-ui, sans-serif';
-  mctx.fillText('MICHELSON INTERFEROMETER • LIVE TELEMETRY', 20, 32);
-
-  // Draw detector and recon previews onto 3D monitor
-  mctx.drawImage(fringeCanvas, 20, 52, 240, 240);
-  mctx.drawImage(reconCanvas, 280, 52, 240, 240);
-
-  mctx.fillStyle = '#94a3b8';
-  mctx.font = 'bold 14px monospace';
-  mctx.fillText('OBSERVED FRINGES', 20, 312);
-  mctx.fillText(state.reconMode.toUpperCase() + ' PHASE', 280, 312);
-
-  const m = getLabMetrics();
-  mctx.fillStyle = !state.showRays ? '#fbbf24' : (m.status === 'ALIGNED' ? '#34d399' : (m.status === 'NEAR ALIGN' ? '#fbbf24' : '#f87171'));
-  mctx.font = 'bold 22px monospace';
-  mctx.fillText(!state.showRays ? 'STATUS: RAYS OFF' : `STATUS: ${m.status}`, 20, 355);
-
-  mctx.fillStyle = '#e2e8f0';
-  mctx.font = '18px monospace';
-  mctx.fillText(`λ = ${state.lambdaNm.toFixed(1)} nm   Δd = ${state.dispUm.toFixed(3)} μm`, 20, 390);
-  mctx.fillText(`Tilt: (${state.tiltX.toFixed(2)}, ${state.tiltY.toFixed(2)}) mrad   Vis: ${(m.visibility * 100).toFixed(0)}%`, 20, 420);
-
-  monitorTex.needsUpdate = true;
-}
-
 // =========================================================================
-// 5. SYNCHRONIZATION: 3D OPTICS + UI + RECONSTRUCTION
+// 5. SYNCHRONIZATION: 2D OPTICS + UI + RECONSTRUCTION
 // =========================================================================
 function syncAll(usePSI = false) {
-  const [cr, cg, cb] = wavelengthToRGB(state.lambdaNm);
-  const beamColor = new THREE.Color(cr, cg, cb);
-
-  // Update 3D Shader uniforms
-  fringeUniforms.uColor.value.copy(beamColor);
-  fringeUniforms.uDispUm.value = state.dispUm;
-  fringeUniforms.uLambdaUm.value = state.lambdaNm * 0.001;
-  fringeUniforms.uTiltX.value = state.tiltX;
-  fringeUniforms.uTiltY.value = state.tiltY;
-  fringeUniforms.uRaysOn.value = state.showRays ? 1.0 : 0.0;
-
-  // Update laser glow & beam colors
-  laserEmitterGlow.visible = state.showRays;
-  laserEmitterGlow.material.color.copy(beamColor);
-  laserGlowLight.intensity = state.showRays ? 0.6 : 0.0;
-  laserGlowLight.color.copy(beamColor);
-  rayGroup.children.forEach(r => r.material.color.copy(beamColor));
-  rayGroup.visible = state.showRays;
-
-  // Physical 3D translation of M1 carriage (exaggerated subtly so micrometer travel is visible)
-  const visualOffsetM = state.dispUm * 0.0012;
-  m1Carriage.position.x = M1_BASE_X + visualOffsetM;
-  microThimble.rotation.x = state.dispUm * 0.6;
-
-  // Physical 3D kinematic tilt of M2 (exaggerated 14x visually for clear alignment feedback)
-  m2TiltGroup.rotation.x = -state.tiltY * 0.014;
-  m2TiltGroup.rotation.y = state.tiltX * 0.014;
-  knobPitch.rotation.z = state.tiltY * 2.5;
-  knobYaw.rotation.z = state.tiltX * 2.5;
-
-  // Dynamic 3D laser ray tracing
-  const pLaser = new THREE.Vector3(LASER_X + 0.128, AXIS_Y, BS_POS.z);
-  const pM1 = new THREE.Vector3(M1_BASE_X + visualOffsetM - 0.014, AXIS_Y, BS_POS.z);
-  const pM2 = new THREE.Vector3(BS_POS.x, AXIS_Y, M2_Z + 0.012);
-  const pScreen1 = new THREE.Vector3(BS_POS.x, AXIS_Y, SCREEN_Z - 0.009);
-  // Reflected ray from tilted M2 deflects by 2*tilt angle
-  const deflX = Math.tan(state.tiltX * 0.025) * (SCREEN_Z - M2_Z);
-  const deflY = Math.tan(state.tiltY * 0.025) * (SCREEN_Z - M2_Z);
-  const pBSReturn2 = new THREE.Vector3(BS_POS.x + deflX * 0.48, AXIS_Y + deflY * 0.48, BS_POS.z);
-  const pScreen2 = new THREE.Vector3(BS_POS.x + deflX, AXIS_Y + deflY, SCREEN_Z - 0.009);
-
-  positionRay(rayLaserToBS, pLaser, BS_POS);
-  positionRay(rayBSToM1, BS_POS, pM1);
-  positionRay(rayM1ToBS, pM1, BS_POS);
-  positionRay(rayBSToScreen1, BS_POS, pScreen1);
-  positionRay(rayBSToM2, BS_POS, pM2);
-  positionRay(rayM2ToBS, pM2, pBSReturn2);
-  positionRay(rayBSToScreen2, pBSReturn2, pScreen2);
-
   // Update UI Readouts with per-axis alignment feedback
   const txEl = document.getElementById('val-tilt-x');
   const tyEl = document.getElementById('val-tilt-y');
@@ -1351,14 +1121,10 @@ function syncAll(usePSI = false) {
   document.getElementById('lbl-phase-span').textContent = state.showRays ? `Δφ = ${reconBuffers.phaseSpanRad.toFixed(1)} rad` : 'Rays OFF';
 
   render2DFringeCanvas();
+  render2DOpticalBench();
   render2DReconstructionCanvas();
   render1DProfileCanvas();
-  if (vrOnlyGroup.visible || renderer.xr.isPresenting) {
-    renderVR3DMonitor();
-  }
   updateCalculationSection(m);
-  if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
-  requestSceneRender(3);
 }
 
 function updateCalculationSection(m) {
@@ -1641,7 +1407,6 @@ document.querySelectorAll('[data-recon]').forEach(btn => {
     const map = { unwrapped: 'Unwrapped OPD', wrapped: 'Wrapped Phase', reconstructed: 'Recon Fringe' };
     document.getElementById('lbl-recon-mode').textContent = map[state.reconMode];
     render2DReconstructionCanvas();
-    if (vrOnlyGroup.visible || renderer.xr.isPresenting) renderVR3DMonitor();
   });
 });
 
@@ -1657,13 +1422,23 @@ document.getElementById('btn-auto-scan').addEventListener('click', e => {
   state.autoScan = !state.autoScan;
   e.target.textContent = state.autoScan ? '❚❚ Scanning' : '▶ Auto-Scan';
   e.target.classList.toggle('active', state.autoScan);
+  if (state.autoScan) startAutoScanLoop();
 });
+
+function syncRaysButtonUI() {
+  const toggleBtn = document.getElementById('btn-toggle-rays');
+  if (toggleBtn) {
+    toggleBtn.textContent = state.showRays ? 'Laser Beam: ON' : 'Laser Beam: OFF';
+    toggleBtn.classList.toggle('primary', state.showRays);
+    toggleBtn.classList.toggle('warn', !state.showRays);
+  }
+}
 
 document.getElementById('btn-align-zero').addEventListener('click', alignLab);
 document.getElementById('btn-misalign').addEventListener('click', misalignLab);
-document.getElementById('btn-toggle-rays').addEventListener('click', e => {
+document.getElementById('btn-toggle-rays').addEventListener('click', () => {
   state.showRays = !state.showRays;
-  e.target.textContent = state.showRays ? 'Rays: ON' : 'Rays: OFF';
+  syncRaysButtonUI();
   if (state.showRays) {
     hideRayNotice();
     renderLogTable();
@@ -1675,13 +1450,14 @@ const btnNoticeRaysOn = document.getElementById('btn-notice-rays-on');
 if (btnNoticeRaysOn) {
   btnNoticeRaysOn.addEventListener('click', () => {
     state.showRays = true;
-    const toggleBtn = document.getElementById('btn-toggle-rays');
-    if (toggleBtn) toggleBtn.textContent = 'Rays: ON';
+    syncRaysButtonUI();
     hideRayNotice();
     renderLogTable();
     syncAll(false);
   });
 }
+
+syncRaysButtonUI();
 
 const btnNoticeDismiss = document.getElementById('btn-notice-dismiss');
 if (btnNoticeDismiss) btnNoticeDismiss.addEventListener('click', hideRayNotice);
@@ -1707,10 +1483,28 @@ const scrollToControls = () => {
 const btnToggleHud = document.getElementById('btn-toggle-hud');
 if (btnToggleHud) btnToggleHud.addEventListener('click', scrollToControls);
 
+const btnZoomIn = document.getElementById('btn-zoom-in');
+if (btnZoomIn) {
+  btnZoomIn.addEventListener('click', () => {
+    view2D.zoom = Math.min(2.8, +(view2D.zoom + 0.15).toFixed(2));
+    sync2DBenchInteractionMode();
+    render2DOpticalBench();
+  });
+}
+
+const btnZoomOut = document.getElementById('btn-zoom-out');
+if (btnZoomOut) {
+  btnZoomOut.addEventListener('click', () => {
+    view2D.zoom = Math.max(0.85, +(view2D.zoom - 0.15).toFixed(2));
+    sync2DBenchInteractionMode();
+    render2DOpticalBench();
+  });
+}
+
 document.getElementById('btn-reset-cam').addEventListener('click', () => {
-  camera.position.set(0.68, 1.68, 1.15);
-  controls.target.set(0, 1.05, -0.45);
-  controls.update();
+  view2D.zoom = 1.0;
+  sync2DBenchInteractionMode();
+  render2DOpticalBench();
 });
 
 window.addEventListener('keydown', e => {
@@ -1723,71 +1517,52 @@ window.addEventListener('keydown', e => {
 });
 
 function resizeViewport() {
-  const w = Math.max(1, container.clientWidth || window.innerWidth);
-  const h = Math.max(1, container.clientHeight || window.innerHeight);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-  requestSceneRender(3);
+  if (!benchContainer || !benchCanvas) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, benchContainer.clientWidth || window.innerWidth);
+  const h = Math.max(1, benchContainer.clientHeight || 460);
+  benchCanvas.width = Math.round(w * dpr);
+  benchCanvas.height = Math.round(h * dpr);
+  render2DOpticalBench();
 }
 
 window.addEventListener('resize', resizeViewport);
-if (typeof ResizeObserver !== 'undefined') {
-  new ResizeObserver(resizeViewport).observe(container);
+if (typeof ResizeObserver !== 'undefined' && benchContainer) {
+  new ResizeObserver(resizeViewport).observe(benchContainer);
 }
 
 // =========================================================================
-// 8. ANIMATION LOOP (DESKTOP + WEBXR)
+// 8. LIGHTWEIGHT 2D AUTO-SCAN ANIMATION LOOP
 // =========================================================================
 let lastTime = performance.now();
 let scanDir = 1;
+let autoScanRafId = 0;
 
+function startAutoScanLoop() {
+  if (autoScanRafId) return;
+  lastTime = performance.now();
+  const tick = (now) => {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    if (!state.autoScan) {
+      autoScanRafId = 0;
+      return;
+    }
+    if (document.body.classList.contains('in-simulation') && !state.psiRunning) {
+      state.dispUm += scanDir * dt * 1.35;
+      if (state.dispUm >= 24.0) { state.dispUm = 24.0; scanDir = -1; }
+      if (state.dispUm <= -24.0) { state.dispUm = -24.0; scanDir = 1; }
+      state.dispUm = +state.dispUm.toFixed(3);
+      syncAll(false);
+    }
+    autoScanRafId = requestAnimationFrame(tick);
+  };
+  autoScanRafId = requestAnimationFrame(tick);
+}
+
+resizeViewport();
 syncAll(false);
 window.__labBooted = true;
-const bootBanner = document.getElementById('boot-banner');
-if (bootBanner) bootBanner.style.display = 'none';
-
-renderer.setAnimationLoop((now) => {
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
-  lastTime = now;
-
-  if (!renderer.xr.isPresenting && !document.body.classList.contains('in-simulation')) {
-    return;
-  }
-
-  if (state.autoScan && !state.psiRunning) {
-    state.dispUm += scanDir * dt * 1.35;
-    if (state.dispUm >= 24.0) { state.dispUm = 24.0; scanDir = -1; }
-    if (state.dispUm <= -24.0) { state.dispUm = -24.0; scanDir = 1; }
-    state.dispUm = +state.dispUm.toFixed(3);
-    syncAll(false);
-  }
-
-  if (renderer.xr.isPresenting) {
-    // Reset VR button hover scales
-    vrInteractiveMeshes.forEach(m => m.scale.setScalar(1.0));
-    xrControllers.forEach((ctrl, i) => {
-      tempMatrix.identity().extractRotation(ctrl.matrixWorld);
-      raycaster.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
-      raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
-      const hits = raycaster.intersectObjects(vrInteractiveMeshes, false);
-      if (hits.length > 0) hits[0].object.scale.setScalar(1.08);
-
-      const btn = activeControllerPress[i];
-      if (btn && btn.userData.continuous) {
-        btn.userData.onPress();
-      }
-    });
-    renderer.render(scene, camera);
-    return;
-  }
-
-  if (sceneDirtyFrames > 0) {
-    controls.update();
-    renderer.render(scene, camera);
-    sceneDirtyFrames--;
-  }
-});
 // =========================================================================
 // 9. LEFT HAMBURGER MENU, SECTION NAVIGATION, QUIZZES & FEEDBACK
 // =========================================================================
@@ -1827,7 +1602,6 @@ function switchSection(name) {
   closeNavMenu();
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (name === 'simulation') {
-    requestSceneRender(6);
     requestAnimationFrame(resizeViewport);
   }
 }
@@ -2054,7 +1828,7 @@ const POSTTEST_QUESTIONS = [
       'Because the micrometer stage locks automatically',
       'Because no laser light reaches the detector, so valid interference data cannot be measured',
       'Because CSV export only works for green light',
-      'Because WebXR disables the mouse'
+      'Because the page refreshes automatically'
     ],
     ans: 1,
     exp: 'Without active laser rays reaching the screen, no physical interference signal exists to measure or reconstruct.'
@@ -2214,9 +1988,6 @@ if (btnClearFb) {
 // =========================================================================
 document.documentElement.classList.add('theme-light');
 document.body.classList.add('theme-light');
-scene.background = new THREE.Color(0xf1f5f9);
-if (scene.fog) scene.fog.color = new THREE.Color(0xf1f5f9);
-if (floor && floor.material) floor.material.color = new THREE.Color(0xe2e8f0);
 
 // =========================================================================
 // 11. RATE ME & REPORT A BUG MODALS

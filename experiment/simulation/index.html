@@ -4,19 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Michelson Interferometer Alignment and Fringe Pattern Reconstruction</title>
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
   <link rel="stylesheet" href="./css/main.css" />
 </head>
 <body class="theme-light">
   <script>
     window.__labBooted = false;
-    setTimeout(() => {
-      if (!window.__labBooted) {
-        const b = document.getElementById('boot-banner');
-        if (b) b.style.display = 'grid';
-      }
-    }, 4500);
   </script>
 
   <!-- Virtual Labs Top Header -->
@@ -82,7 +74,7 @@
       </p>
       <div class="page-actions">
         <button class="btn primary" data-go="theory">Next: Read Theory →</button>
-        <button class="btn" data-go="simulation">Jump to 3D Simulation</button>
+        <button class="btn" data-go="simulation">Jump to 2D Simulation</button>
       </div>
     </div>
   </section>
@@ -183,7 +175,7 @@
 
       <ol class="proc-steps">
         <li class="proc-step">
-          <strong>Open Simulation and Check the 3D Optical Setup:</strong> Open the Simulation tab from the left menu. Inspect the 3D optical bench containing the Laser, 45° Beam Splitter, Compensator Plate, Movable Mirror M₁, Fixed Mirror M₂, and Observation Screen. Drag on the 3D canvas to orbit, scroll to zoom in or out, or use Reset View. Make sure Rays: ON is enabled in Optical Controls so laser beams reach the screen.
+          <strong>Open Simulation and Check the 2D Optical Setup:</strong> Open the Simulation tab from the left menu. Inspect the 2D optical schematic showing the Laser Source, 45° Beam Splitter, Compensator Plate, Movable Mirror M₁, Fixed Mirror M₂, and Observation Screen. Use the Zoom +/− buttons to zoom in or out, drag (or use a two-finger touch drag on touchscreens) when zoomed above 100%, or click Reset View. In the top bar above the 2D Optical Bench, click Laser Beam: OFF to turn the laser beam ON (rays start OFF by default).
         </li>
         <li class="proc-step">
           <strong>Align Fixed Mirror M₂ (Tilt X and Tilt Y):</strong> In Optical Controls, click Misalign Lab or vary the Tilt X (Pitch) and Tilt Y (Yaw) sliders to observe beam deflection, shifted fringes, and reduced contrast. Adjust Tilt X and Tilt Y back toward 0.00 mrad using the sliders, −/+ buttons, 0 buttons, or Perfect Align until √(TiltX² + TiltY²) ≤ 0.20 mrad and concentric circular Haidinger fringes appear with ALIGNED (100.0% Vis) status.
@@ -225,27 +217,22 @@
   <!-- ===================== 05. SIMULATION SECTION ===================== -->
   <div class="lab-section" id="sec-simulation" data-section="simulation">
     <div class="sim-toolbar">
+      <button class="btn sm warn sim-laser-btn" id="btn-toggle-rays" title="Turn Laser Beam ON or OFF">Laser Beam: OFF</button>
       <div class="pill" id="align-pill">
         <span class="dot" id="align-dot"></span>
         <span id="align-text">ALIGNED • 100% Vis</span>
       </div>
       <div class="pill" id="opd-pill">OPD₀: 28.00 μm</div>
       <button class="btn sm" id="btn-toggle-hud" title="Scroll down to Optical Controls &amp; Data Log">Controls ↓</button>
-      <button class="btn sm" id="btn-reset-cam" title="Reset desktop camera view">Reset View</button>
-      <div id="vr-btn-mount"></div>
+      <button class="btn sm" id="btn-zoom-out" title="Zoom out 2D optical bench">Zoom −</button>
+      <button class="btn sm" id="btn-zoom-in" title="Zoom in 2D optical bench">Zoom +</button>
+      <button class="btn sm" id="btn-reset-cam" title="Reset 2D zoom view">Reset View</button>
     </div>
 
-    <!-- Front Page: Full Unobstructed 3D Optical Lab -->
+    <!-- Front Page: Full Unobstructed 2D Optical Bench -->
     <section class="lab-hero" id="lab-hero">
-      <div id="webgl-container">
-        <div id="boot-banner" style="display:none;position:absolute;inset:0;z-index:20;background:rgba(6,9,17,0.9);color:#e2e8f0;font-family:system-ui,sans-serif;place-items:center;padding:24px;text-align:center;">
-          <div style="max-width:520px;background:#0f172a;border:1px solid rgba(248,113,113,0.5);border-radius:12px;padding:20px;">
-            <h2 style="color:#f87171;margin-bottom:8px;">3D Engine Did Not Start</h2>
-            <p style="font-size:13.5px;color:#cbd5e1;line-height:1.5;">
-              Three.js from <code>cdn.jsdelivr.net</code> could not load. Please check your internet connection and refresh the page.
-            </p>
-          </div>
-        </div>
+      <div id="bench-2d-container">
+        <canvas id="bench-2d-canvas" aria-label="2D Michelson Interferometer Optical Bench"></canvas>
       </div>
     </section>
 
@@ -260,7 +247,7 @@
   <aside class="panel panel-left" id="panel-left">
     <div class="panel-title">
       <span>Optical Controls</span>
-      <span style="font-size:10px; color:var(--muted);">3D + Physics</span>
+      <span style="font-size:10px; color:var(--muted);">2D + Physics</span>
     </div>
 
     <div class="control-group">
@@ -330,8 +317,7 @@
       <div class="action-grid">
         <button class="btn" id="btn-align-zero">Perfect Align</button>
         <button class="btn warn" id="btn-misalign">Misalign Lab</button>
-        <button class="btn" id="btn-toggle-rays">Rays: ON</button>
-        <button class="btn primary" id="btn-log-left">+ Log Data</button>
+        <button class="btn primary" id="btn-log-left" style="grid-column: 1 / -1;">+ Log Data</button>
       </div>
       <p class="hint-bar">
         <b>Alignment rule:</b> <code>ALIGNED</code> when √(TiltX² + TiltY²) ≤ 0.20 mrad • <code>NEAR ALIGN</code> ≤ 0.65 mrad • <code>MISALIGNED</code> &gt; 0.65 mrad. Click <b>0</b> or <b>Perfect Align</b> to center rings.
@@ -485,7 +471,7 @@
 
     <div class="log-footer">
       <span id="log-calc">Log ≥ 2 aligned points at different Δd to compute λ<sub>est</sub> = 2·Δ(Δd) / ΔN<sub>center</sub>.</span>
-      <span>WebXR VR: Point controllers at the 3D console beside the optical table &amp; pull trigger.</span>
+      <span>2D Simulation: Adjust Tilt X/Y, Displacement Δd, or Wavelength λ and log aligned readings.</span>
     </div>
   </section>
   </main>
@@ -528,7 +514,7 @@
           <strong>A. A. Michelson &amp; E. W. Morley (1887)</strong> — <a href="https://doi.org/10.2475/ajs.s3-34.203.333" target="_blank" rel="noopener noreferrer"><em>"On the Relative Motion of the Earth and the Luminiferous Ether"</em></a>, American Journal of Science, Vol. 34, pp. 333–345.
         </li>
         <li class="ref-item">
-          <strong>Virtual Labs &amp; WebXR Standards</strong> — <a href="https://threejs.org/docs/" target="_blank" rel="noopener noreferrer">Three.js WebGL Documentation</a>, <a href="https://www.w3.org/TR/webxr/" target="_blank" rel="noopener noreferrer">W3C WebXR Device API Specification</a>, and <a href="https://www.vlab.co.in/" target="_blank" rel="noopener noreferrer">Virtual Labs Portal</a>.
+          <strong>Virtual Labs &amp; Web Standards</strong> — <a href="https://html.spec.whatwg.org/multipage/canvas.html" target="_blank" rel="noopener noreferrer">HTML5 2D Canvas API Specification</a> and <a href="https://www.vlab.co.in/" target="_blank" rel="noopener noreferrer">Virtual Labs Portal</a>.
         </li>
       </ol>
       <div class="page-actions">
@@ -541,7 +527,7 @@
   <section class="lab-section content-page" id="sec-feedback" data-section="feedback">
     <div class="page-card">
       <h1>Feedback</h1>
-      <p class="lead">Share your experience with the 3D optical bench, mirror alignment workflow, phase reconstruction, and VR support.</p>
+      <p class="lead">Share your experience with the 2D optical bench, mirror alignment workflow, phase reconstruction, and graphs.</p>
 
       <form id="feedback-form" class="fb-form">
         <div class="fb-row">
@@ -564,11 +550,10 @@
         <div class="fb-field">
           <label>Which features were most helpful?</label>
           <div class="fb-checks">
-            <label class="chip-check"><input type="checkbox" name="fb-feat" value="3D Optical Setup" checked /> 3D Optical Setup</label>
+            <label class="chip-check"><input type="checkbox" name="fb-feat" value="2D Optical Setup" checked /> 2D Optical Bench</label>
             <label class="chip-check"><input type="checkbox" name="fb-feat" value="Mirror Tilt Alignment" checked /> Mirror Tilt Alignment</label>
             <label class="chip-check"><input type="checkbox" name="fb-feat" value="4-Step PSI Reconstruction" /> 4-Step PSI Reconstruction</label>
-            <label class="chip-check"><input type="checkbox" name="fb-feat" value="Data Logging & CSV" /> Data Logging &amp; CSV</label>
-            <label class="chip-check"><input type="checkbox" name="fb-feat" value="WebXR VR Mode" /> WebXR VR Mode</label>
+            <label class="chip-check"><input type="checkbox" name="fb-feat" value="Data Logging & Print" /> Data Logging &amp; Print</label>
           </div>
         </div>
 
@@ -664,7 +649,7 @@
         <div class="fb-field">
           <label for="bug-section">Affected Section</label>
           <select id="bug-section">
-            <option value="Simulation">Simulation (3D / WebXR / Controls)</option>
+            <option value="Simulation">Simulation (2D Bench / Optics / Controls)</option>
             <option value="Aim / Theory">Aim / Theory</option>
             <option value="Pretest / Posttest">Pretest / Posttest</option>
             <option value="Procedure">Procedure</option>
@@ -697,10 +682,6 @@
     </div>
   </div>
 
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/webxr/VRButton.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/webxr/XRControllerModelFactory.js"></script>
   <script defer src="./js/main.js"></script>
 </body>
 </html>
